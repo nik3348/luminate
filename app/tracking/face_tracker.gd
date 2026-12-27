@@ -15,6 +15,7 @@ const RIGHT_EYE_OUTER := 33
 const LEFT_EYE_OUTER := 263
 
 class Face:
+	var ms := 0 # When its picture was taken.
 	## Midpoint between the eyes, as a fraction of the image size.
 	var eyes: Vector2
 	## Estimated distance from the camera in centimetres.
@@ -46,9 +47,9 @@ func aim(body: BodyTracker.Body) -> void:
 		_region = Rect2(body.eyes - Vector2(side, side) / 2.0, Vector2(side, side)).intersection(WHOLE)
 
 
-func submit(image: Image) -> void:
+func submit(image: Image, ms: int) -> void:
 	image.set_meta("region", _region)
-	super(image)
+	super(image, ms)
 
 
 func _prepare(image: Image) -> Image:
@@ -70,7 +71,10 @@ func _open_task(options: MediaPipeTaskBaseOptions) -> bool:
 
 
 func _detect(input: MediaPipeImage, ms: int) -> Variant:
-	return _read(_task.detect_video(input, ms))
+	var face := _read(_task.detect_video(input, ms))
+	if face:
+		face.ms = ms
+	return face
 
 
 func _publish(result: Variant) -> void:

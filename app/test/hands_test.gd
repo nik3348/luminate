@@ -20,7 +20,7 @@ func _ready() -> void:
 				photo.flip_x()
 			var hands := []
 			for i in 5: # Tracking settles over a few images.
-				tracker.submit(photo.duplicate())
+				tracker.submit(photo.duplicate(), Time.get_ticks_msec())
 				hands = await tracker.tracked
 			check("%s is found once" % sign[0], hands.size() == 1)
 			if hands.is_empty():
@@ -31,7 +31,7 @@ func _ready() -> void:
 			print("%s bends: %s" % [sign[0], ", ".join(bends)])
 			check("%s is%s a victory sign" % [sign[0], "" if sign[0] == "victory" else " not"], HandSign.is_victory(hands[0]) == (sign[0] == "victory"))
 			for i in 20: # Forget it, or the next photo is taken for the same hand.
-				tracker.submit(Image.create(photo.get_width(), photo.get_height(), false, Image.FORMAT_RGB8))
+				tracker.submit(Image.create(photo.get_width(), photo.get_height(), false, Image.FORMAT_RGB8), Time.get_ticks_msec())
 				if (await tracker.tracked).is_empty():
 					break
 

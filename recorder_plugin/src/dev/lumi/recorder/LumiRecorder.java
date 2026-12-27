@@ -38,6 +38,8 @@ public class LumiRecorder extends GodotPlugin {
 	private EncoderSurface surface;
 	private FramePacer pacer;
 	private int frames;
+	private long late; // Nanoseconds from the camera to the frames.
+	private long started;
 	private boolean inBackground;
 	private Thread finishing;
 	private final TextureReader reader = new TextureReader();
@@ -56,9 +58,12 @@ public class LumiRecorder extends GodotPlugin {
 		return Collections.singleton(FINISHED);
 	}
 
-	/** Returns an empty string on success, or what went wrong. */
+	/**
+	 * Returns an empty string on success, or what went wrong. The frames show the camera's
+	 * pictures `lateMs` after they came, which is made up for, so that they fit the sound.
+	 */
 	@UsedByGodot
-	public synchronized String start(int width, int height) {
+	public synchronized String start(int width, int height, int lateMs) {
 		if (recorder != null) {
 			return "Already recording.";
 		}
@@ -99,6 +104,8 @@ public class LumiRecorder extends GodotPlugin {
 			recorder.prepare();
 			surface = new EncoderSurface(recorder.getSurface(), width, height);
 			recorder.start();
+			started = System.nanoTime();
+			late = lateMs * 1_000_000L;
 			pacer = new FramePacer(FPS);
 			frames = 0;
 			return "";
@@ -123,10 +130,11 @@ public class LumiRecorder extends GodotPlugin {
 			return;
 		}
 		long now = System.nanoTime(); // The clock MediaRecorder uses to align sound.
-		if (!pacer.wants(now)) {
+		long taken = now - late;
+		if (taken < started || !pacer.wants(now)) { // The first ones are from before the sound.
 			return;
 		}
-		if (surface.draw((int) texture, left, top, right, bottom, now)) {
+		if (surface.draw((int) texture, left, top, right, bottom, taken)) {
 			frames++;
 		}
 	}

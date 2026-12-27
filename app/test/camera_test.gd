@@ -10,6 +10,7 @@ func _ready() -> void:
 	var main := await _launch()
 	await _sizes(main, y, cbcr)
 	await _small_copy(main)
+	await _held_back(main, cbcr)
 	await _silence(main, y, cbcr)
 	main.camera_view.feed.feed_is_active = false
 	main.free()
@@ -69,6 +70,40 @@ func _small_copy(main: Control) -> void:
 		darkest = minf(darkest, value)
 		brightest = maxf(brightest, value)
 	check("fine stripes become an even 0.3, %s from %.2f to %.2f" % [small.get_size(), darkest, brightest], darkest > 0.22 and brightest < 0.38)
+
+
+## A picture goes to tracking at once, and on screen only later.
+func _held_back(main: Control, cbcr: Image) -> void:
+	var view: CameraView = main.camera_view
+	var grey := func(value: float) -> Image:
+		var image := Image.create(64, 36, false, Image.FORMAT_R8)
+		image.fill(Color(value, 0, 0))
+		return image
+	cbcr = cbcr.duplicate()
+	cbcr.fill(Color(0.5, 0.5, 0))
+	view._open.set_ycbcr_images(grey.call(0.2), cbcr)
+	await _wait(0.5)
+	var taken := []
+	var note := func() -> void: taken.append(Time.get_ticks_msec())
+	view.frame_taken.connect(note)
+	view._open.set_ycbcr_images(grey.call(0.8), cbcr)
+	await _until(func() -> bool: return not taken.is_empty())
+	view.frame_taken.disconnect(note)
+	var small: Image = await view.capture()
+	check("tracking gets the new picture, of the right time", small.get_pixel(5, 5).r > 0.7 and absi(small.get_meta("ms") - taken[0]) < 20)
+	check("while the old one is on screen", view._preview.texture.get_image().get_pixel(5, 5).r < 0.3)
+	var shown := [] # When, and how long the drawing before it took, which it may have to wait for.
+	view.frame_shown.connect(func() -> void: shown.append([Time.get_ticks_msec(), get_process_delta_time() * 1000.0]), CONNECT_ONE_SHOT)
+	await _until(func() -> bool: return not shown.is_empty())
+	var waited: int = shown[0][0] - taken[0]
+	check("the new one follows after %d ms, at %.0f ms a drawing" % [waited, shown[0][1]], view.shown_ms() == small.get_meta("ms")
+			and waited >= CameraView.HOLD_MS and waited < CameraView.HOLD_MS + shown[0][1] + 30 and view._preview.texture.get_image().get_pixel(5, 5).r > 0.7)
+	for i in 40: # More at once than there is room for.
+		view._on_frame()
+	await _wait(0.4)
+	view._open.set_ycbcr_images(grey.call(0.5), cbcr)
+	await _wait(0.4)
+	check("too many pictures at once do no harm", absf(view._preview.texture.get_image().get_pixel(5, 5).r - 0.5) < 0.05)
 
 
 ## A camera can stop sending pictures, for example when Android restarts it.

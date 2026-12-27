@@ -44,7 +44,7 @@ func start(source: SubViewport, area: Rect2) -> String:
 	_crop = Rect2(area.position / Vector2(source.size), area.size / Vector2(source.size))
 	# Video encoders need even sizes; multiples of 16 are the safest.
 	var height := roundi(WIDTH * area.size.y / area.size.x / 16.0) * 16
-	var error: String = _plugin.start(WIDTH, height)
+	var error: String = _plugin.start(WIDTH, height, CameraView.HOLD_MS)
 	recording = error.is_empty()
 	seconds = 0.0
 	return error

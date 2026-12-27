@@ -14,12 +14,14 @@ var error := ""
 ## How many frames came, and the part and texture of the last one.
 var frames := 0
 var crop := Rect2()
+var late_ms := 0
 var drawn := 0
 var photo := PackedByteArray()
 var clips: Array[Dictionary] = []
 
 
-func start(_width: int, _height: int) -> String:
+func start(_width: int, _height: int, late: int) -> String:
+	late_ms = late
 	calls.append("start")
 	return error
 

@@ -72,7 +72,8 @@ func _ready() -> void:
 	body_tracker.tracked.connect(_on_body_tracked)
 	add_child(hand_tracker)
 	hand_tracker.tracked.connect(_on_hands_tracked)
-	camera_view.frame_shown.connect(_on_frame)
+	camera_view.frame_shown.connect(_on_shown)
+	camera_view.frame_taken.connect(_on_taken)
 	tracker.tracked.connect(_on_tracked)
 	status.add_theme_font_size_override("font_size", 30)
 	status.add_theme_stylebox_override("normal", Look.box(Color(Look.NIGHT, 0.85), 28, 24))
@@ -403,11 +404,16 @@ func _save() -> void:
 	settings.save(SETTINGS)
 
 
-func _on_frame() -> void:
+func _on_shown() -> void:
 	var scale := size / Vector2(stage.size)
 	var shown := camera_view.image_rect()
 	frame.area = Rect2(shown.position * scale, shown.size * scale)
 	avatar_view.picture = Rect2(shown.position / Vector2(stage.size), shown.size / Vector2(stage.size))
+	avatar_view.shown_ms = camera_view.shown_ms()
+
+
+## Hands the new picture to tracking.
+func _on_taken() -> void:
 	_new_frame = true
 	if _capturing:
 		return
@@ -416,16 +422,17 @@ func _on_frame() -> void:
 		_new_frame = false
 		var image: Image = await camera_view.capture()
 		if image:
+			var ms: int = image.get_meta("ms")
 			if not more.room_light:
 				avatar_view.light = Color.WHITE
 			elif Time.get_ticks_msec() - _light_ms >= RoomLight.INTERVAL_MS:
 				_light_ms = Time.get_ticks_msec()
 				avatar_view.light = RoomLight.measure(image)
 			if body_tracker.is_due():
-				body_tracker.submit(image.duplicate())
+				body_tracker.submit(image.duplicate(), ms)
 			if hand_tracker.is_due() and avatar_view.body_pose and avatar_view.body_pose.wants_hands():
-				hand_tracker.submit(image.duplicate())
-			tracker.submit(image)
+				hand_tracker.submit(image.duplicate(), ms)
+			tracker.submit(image, ms)
 	_capturing = false
 
 
@@ -470,9 +477,9 @@ func _process(delta: float) -> void:
 		return
 	if OS.has_feature("mobile"): # Computers draw this in software, slowly.
 		camera_view.judge(Engine.get_frames_per_second())
-	print("%s: camera %s %.0f fps (gaps %s ms), app %d fps (slowest %.0f ms), tracking %.0f fps (%.0f ms), body %.0f fps (%.0f ms), hands %.0f fps (%.0f ms), arms %s, legs %s | %s" % [
-			camera_view.feed.get_name() if camera_view.feed else "none", camera_view.image_size, camera_view.fps, camera_view.gaps, Engine.get_frames_per_second(), _slowest * 1000.0, _results / _elapsed, tracker.detect_ms,
-			_bodies / _elapsed, body_tracker.detect_ms, _hands / _elapsed, hand_tracker.detect_ms, avatar_view.body_pose.describe() if avatar_view.body_pose else "none",
+	print("%s: camera %s %.0f fps (gaps %s ms), app %d fps (slowest %.0f ms), tracking %.0f fps (%.0f ms, done after %d), body %.0f fps (%.0f ms, %d), hands %.0f fps (%.0f ms, %d), arms %s, legs %s | %s" % [
+			camera_view.feed.get_name() if camera_view.feed else "none", camera_view.image_size, camera_view.fps, camera_view.gaps, Engine.get_frames_per_second(), _slowest * 1000.0, _results / _elapsed, tracker.detect_ms, tracker.age_ms,
+			_bodies / _elapsed, body_tracker.detect_ms, body_tracker.age_ms, _hands / _elapsed, hand_tracker.detect_ms, hand_tracker.age_ms, avatar_view.body_pose.describe() if avatar_view.body_pose else "none",
 			avatar_view.body_pose.legs.describe() if avatar_view.body_pose else "none", _describe()])
 	_results = 0
 	_bodies = 0

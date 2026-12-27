@@ -94,6 +94,7 @@ func _recording() -> void:
 	check("then it records", fake.calls.count("start") == 1 and main.recorder.recording and not main.countdown.visible)
 	_picture("_recording")
 	check("flip works while recording, a photo does not", not main.controls.flip.disabled and main.controls.photo.disabled)
+	check("the recorder knows how late the picture is", fake.late_ms == CameraView.HOLD_MS)
 	main.more.limit = 1
 	await _wait(1.3)
 	var area: Rect2 = main.camera_view.image_rect()

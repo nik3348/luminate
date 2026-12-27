@@ -13,7 +13,7 @@ func _ready() -> void:
 	for step in [[photo, true], [blank, false], [photo, true], [blank, false], [photo, true]]:
 		var found := 0
 		for i in 40:
-			tracker.submit(step[0].duplicate())
+			tracker.submit(step[0].duplicate(), Time.get_ticks_msec())
 			var face: FaceTracker.Face = await tracker.tracked
 			found += int(face != null)
 		print("expected face: ", step[1], ", found in ", found, " of 40")

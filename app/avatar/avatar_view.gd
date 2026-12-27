@@ -26,6 +26,9 @@ const HEIGHT_CM := 150.0
 const HANDS_STAY := 25.0
 const HANDS_GO := 45.0
 const POSE_SPEED := 20.0
+## That smoothing arrives this many milliseconds late, so the head aims for where it is on the
+## picture that much later than the one shown.
+const POSE_MS := roundi(1000.0 / POSE_SPEED)
 ## How long to keep the last expression when the face is lost, before relaxing
 ## and placing the head from the body instead.
 const FACE_HOLD := 0.3
@@ -43,6 +46,8 @@ var picture := Rect2(0, 0, 1, 1)
 var size_factor := 1.0
 ## The room's light, from RoomLight. The character changes to it gradually.
 var light := Color.WHITE
+## When the camera picture on screen was taken. While it is 0, the newest result counts.
+var shown_ms := 0
 
 var model: Node3D
 var skeleton: Skeleton3D
@@ -65,6 +70,7 @@ var _fit_weight := 0.0
 var _image_rect := Rect2()
 var _view_height := 1.0 # What the screen shows from top to bottom, at a distance of 1.
 var _height := 1.4 # From the eyes to the ankles.
+var _heads: Array[Head] = [] # The latest, oldest first.
 # Where the head should be, and the smoothed value now shown.
 var _goal_screen := Vector2(0.5, 0.45)
 var _goal_span := 100.0 # Centimetres covered by the height of the screen.
@@ -72,6 +78,15 @@ var _goal_turn := Quaternion.IDENTITY
 var _screen := _goal_screen
 var _span := _goal_span
 var _turn := _goal_turn
+
+
+## Where the head is on one camera picture.
+class Head:
+	var ms := 0
+	var screen: Vector2
+	var span: float
+	var turn: Quaternion
+	var scores := {}
 
 
 func _ready() -> void:
@@ -129,11 +144,37 @@ func follow(face: FaceTracker.Face, image_rect: Rect2) -> void:
 	if face == null or image_rect.size.y <= 0.0:
 		return
 	_face_age = 0.0
-	_scores = face.shapes
 	_distance = face.distance
-	_goal_screen = (image_rect.position + face.eyes * image_rect.size) / size
-	_goal_span = 2.0 * face.distance * tan(deg_to_rad(FaceTracker.FOV) / 2.0) * size.y / image_rect.size.y
-	_goal_turn = face.rotation
+	_found_head(face.ms, (image_rect.position + face.eyes * image_rect.size) / size,
+			2.0 * face.distance * tan(deg_to_rad(FaceTracker.FOV) / 2.0) * size.y / image_rect.size.y, face.rotation, face.shapes)
+
+
+func _found_head(ms: int, screen: Vector2, span: float, turn: Quaternion, scores := {}) -> void:
+	if _heads and ms < _heads[-1].ms: # The body's and the face's results can cross.
+		return
+	var head := Head.new()
+	head.ms = ms
+	head.screen = screen
+	head.span = span
+	head.turn = turn
+	head.scores = scores
+	_heads.append(head)
+
+
+## Aims for the head on the picture that is shown, between the two nearest results.
+func _aim_head() -> void:
+	if _heads.is_empty():
+		return
+	var ms := shown_ms + POSE_MS if shown_ms else _heads[-1].ms
+	while _heads.size() > 1 and _heads[1].ms <= ms:
+		_heads.pop_front()
+	var from := _heads[0]
+	var to := _heads[mini(1, _heads.size() - 1)]
+	var part := clampf(inverse_lerp(from.ms, to.ms, ms), 0.0, 1.0) if to.ms > from.ms else 0.0
+	_goal_screen = from.screen.lerp(to.screen, part)
+	_goal_span = lerpf(from.span, to.span, part)
+	_goal_turn = from.turn.slerp(to.turn, part)
+	_scores = (from if part < 0.5 else to).scores
 
 
 ## Follows a tracked body. Null means that none was found.
@@ -150,9 +191,7 @@ func follow_body(body: BodyTracker.Body, image_rect: Rect2) -> void:
 		if _fit_weight == 0.0:
 			_fit = _goal_fit
 	if _face_age > FACE_HOLD and body.head_seen > 0.5:
-		_goal_screen = (image_rect.position + body.eyes * image_rect.size) / size
-		_goal_span = 100.0 / maxf(metre, 0.01)
-		_goal_turn = body.head_turn
+		_found_head(body.ms, (image_rect.position + body.eyes * image_rect.size) / size, 100.0 / maxf(metre, 0.01), body.head_turn)
 
 
 ## Follows the tracked hands, an array of HandTracker.Hand.
@@ -201,6 +240,8 @@ func _process(delta: float) -> void:
 		return
 	# Tints the drawn layer, because some materials ignore lights.
 	modulate = modulate.lerp(light, 1.0 - exp(-LIGHT_SPEED * delta))
+	_aim_head()
+	body_pose.shown_ms = shown_ms
 	_face_age += delta
 	if _face_age > FACE_HOLD:
 		_scores = {}

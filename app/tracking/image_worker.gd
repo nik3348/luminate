@@ -6,13 +6,15 @@ extends Node
 
 ## How long the last image took.
 var detect_ms := 0.0
+## How old it was when its result was ready. CameraView.HOLD_MS should not be much less.
+var age_ms := 0
 ## Height of the current image divided by its width. For the thread only.
 var _aspect := 1.0
 var _thread := Thread.new()
 var _wake := Semaphore.new()
 var _mutex := Mutex.new()
 var _image: Image
-var _image_ms := 0 # When it was queued.
+var _image_ms := 0 # When it was taken.
 var _quit := false
 
 
@@ -28,13 +30,13 @@ func _exit_tree() -> void:
 	_thread.wait_to_finish()
 
 
-## Queues an upright image, which must not be used afterwards. It replaces one
+## Queues an upright image, taken at `ms`, which must not be used afterwards. It replaces one
 ## that is still waiting, so results always come from the newest image.
-func submit(image: Image) -> void:
+func submit(image: Image, ms: int) -> void:
 	_mutex.lock()
 	var waiting := _image != null
 	_image = image
-	_image_ms = Time.get_ticks_msec()
+	_image_ms = ms
 	_mutex.unlock()
 	if not waiting:
 		_wake.post()
@@ -55,7 +57,7 @@ func _prepare(image: Image) -> Image:
 	return image
 
 
-## Finds something in an image that was queued at `_ms`, on the thread. Null means it is not there.
+## Finds something in an image that was taken at `_ms`, on the thread. Null means it is not there.
 func _detect(_input: MediaPipeImage, _ms: int) -> Variant:
 	return null
 
@@ -92,9 +94,10 @@ func _run() -> void:
 		# MediaPipe requires timestamps that always increase.
 		last_ms = maxi(last_ms + 1, image_ms)
 		var result: Variant = _detect(input, last_ms)
-		_finish.call_deferred(result, (Time.get_ticks_usec() - started) / 1000.0)
+		_finish.call_deferred(result, (Time.get_ticks_usec() - started) / 1000.0, image_ms)
 
 
-func _finish(result: Variant, ms: float) -> void:
+func _finish(result: Variant, ms: float, image_ms: int) -> void:
 	detect_ms = ms
+	age_ms = Time.get_ticks_msec() - image_ms
 	_publish(result)

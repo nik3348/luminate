@@ -52,7 +52,8 @@ https://storage.googleapis.com/mediapipe-assets/ in one folder):
 
 The room's light on the character (writes a photo in four kinds of light):
     ./test.sh light_test /absolute/out.png /absolute/photo.png
-How late the character's hand is when the user's moves fast, with simulated tracking:
+How far the character's hand and head are from the user's on the shown picture, with
+simulated tracking:
     ./test.sh delay_test
 
 Eye direction, on each character and through both cameras (woman_hands.jpg is one of
@@ -185,6 +186,22 @@ Characters (add, switch, remove, unusable files):
 - `Gallery.java` lists only what this installation of the app made; Android shows no
   more without extra permissions. Older clips stay in the phone's gallery.
 
+## Picture held back
+- `camera_view.gd` shows each picture 170 ms (`HOLD_MS`) after it came, because its tracking
+  results take about that long. Tracking gets it at once. The character is posed for the
+  picture on screen, not for the newest result: `avatar_view.gd` keeps the last heads and
+  aims between the two nearest, `body_pose.gd` does so with the wrists.
+- In `delay_test`, hands are within 6 ms of the shown picture on average, also in flicks. They
+  were 91-127 ms late in normal moves, and about 170 in flicks. The user
+  said it works really well on the phone.
+- Torso, elbows, legs and fingers still use the newest result. By estimate, their results and
+  smoothing take about as long as the picture is held.
+- The recorder subtracts the same time from each frame's time, so that the picture fits the
+  sound. The live picture is that much later than a mirror, and a photo shows what was on screen.
+- Waiting pictures are 8 viewports as large as the picture, about 66 MB of graphics memory.
+- "done after" in the log is how old each picture was when its result was ready. If that is
+  mostly above 170 plus 100 for hands, hold longer; if far below, less will do.
+
 ## Eye direction
 - `gaze.gd` makes one direction for both eyes out of MediaPipe's eight look scores. It turns
   eye bones (`LeftEye`, `RightEye`), or `expressions.gd` uses the look expressions. Characters
@@ -231,13 +248,11 @@ Characters (add, switch, remove, unusable files):
   body model's wrist, compared at the time of the hand's picture. Also: hands are looked for
   every 50 ms instead of 80 while one moves fast, and smoothing is faster when far off. Catching
   up faster at small distances too made arms jerk (`landing_test`).
-- Looking ahead: a moving hand is drawn where it should be by now, from its speed over the last
-  0.1 s, at most 0.12 picture widths ahead and less while it slows down. It glides there with
-  momentum. The first try took the speed from two pictures and followed at once: less late, but
-  the user saw it snapping. Uneven timing and trembling, now simulated too, made it 3.5 times
-  rougher than before. Now it is about half as rough as before, normal moves are 91-127 ms late
-  in place of 166-179, and flicks under 0.25 s as late as they were (`delay_test`).
-  The user found it decent on the phone.
+- Hands glide to their goal with momentum, because following each result at once looked like
+  snapping. Gliding arrives 0.1 s late, so the goal is where the hand is on the picture 0.1 s
+  after the one shown. The body model has mostly seen that picture already (see "Picture held
+  back"). If not, the hand's speed over the last 0.1 s tells, at most 0.12 picture widths ahead
+  and less while it slows down.
 - The palm's direction used to place an arm is averaged over frames. The arm decides the
   palm again, and a nearly straight arm shook between two poses.
 - `hand_tracker.gd` runs MediaPipe's hand model (7.8 MB, Apache 2.0) at most every
@@ -286,5 +301,10 @@ Characters (add, switch, remove, unusable files):
   "gaps" (shortest, usual, longest ms between pictures) were about 50 in the middle, second after
   second, so the camera sends 20 and none are lost here. Probably Android exposes longer in dim
   light: Godot's camera sets no lowest frame rate. Not yet compared with bright light.
+- Picture held back, on the phone: speed, memory, and sound against picture in a recording.
+- Erasing the user, so that nothing of them shows around the character. A throwaway test only:
+  Google's selfie segmenter (0.25 MB) through GDMP's `MediaPipeImageSegmenter` takes 8 ms on the
+  ARM computer. Its speed beside the other three models on the phone is not measured. GDMP
+  names the arguments of `segment_video` wrongly; they are image, time in ms, region, rotation.
 - Ideas: a shadow on the floor, replace the background, set
   expressions, an app icon, first-run help, a smaller app (118 MB), iOS.

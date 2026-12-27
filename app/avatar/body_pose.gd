@@ -19,11 +19,12 @@ const HURRY := 0.3
 ## A wrist's speed is taken from its places during this time, in seconds: the time between
 ## only two is too uneven.
 const SPEED_TIME := 0.1
-## A moving hand is drawn ahead of where it was found, by what it moves in this many seconds
-## and in those since the last result (up to the second number), to make up for the time that
-## tracking and gliding take. Slower than SLOW, in picture widths a second, that fades out.
-const LEAD := 0.1
-const NEXT_RESULT := 0.07
+## Gliding arrives this many milliseconds late, so the hand is sent to where it is on the
+## picture that much later than the one shown. That picture is usually known already, because
+## the camera's are held back. If not, the hand's speed tells, for at most so many seconds.
+## Slower than SLOW, in picture widths a second, that fades out.
+const GLIDE_MS := roundi(2000.0 / GLIDE)
+const LONGEST_LEAD := 0.17
 const SLOW := Vector2(0.05, 0.4)
 ## Never further than this, in picture widths: a hand can stop at any moment.
 const MOST_AHEAD := 0.12
@@ -92,7 +93,6 @@ class Limb:
 	var speed := 0.0 # The same, without that.
 	var spot_speed: Vector2 # Of the drawn hand.
 	var knuckle_speed: Vector2
-	var result_age := 0.0 # Seconds since the body model's last result.
 	var shoulder: Vector2
 	var metre := 0.0
 	# What the tracker is certain of.
@@ -128,6 +128,9 @@ class Limb:
 ## Gives the point of the character's world that is drawn at a place on the picture,
 ## in widths of it, at a depth. Set by AvatarView; without it, arms copy angles only.
 var point_at := Callable()
+## When the camera picture on screen was taken. AvatarView keeps it up to date; while it is 0,
+## hands go to where they were last found.
+var shown_ms := 0
 ## How long the user's metre is in the character's world. Set by AvatarView too.
 var metre := 1.0
 
@@ -241,7 +244,6 @@ func _reach_for(limb: Limb, wrist: Vector2) -> void:
 func _trace(limb: Limb, ms: int) -> void:
 	limb.hurries = false
 	limb.velocity = Vector2.ZERO
-	limb.result_age = 0.0
 	var before := limb.speed
 	limb.speed = 0.0
 	if not limb.saw_wrist:
@@ -301,11 +303,25 @@ static func _wrist_at(limb: Limb, ms: int) -> Vector2:
 func _carry(limb: Limb) -> void:
 	var moved := Vector2.ZERO
 	if limb.trail and limb.found_wrist.distance_to(limb.found_from) < HAND_REACH:
-		moved = limb.wrist - limb.found_from
-		moved *= maxf(0.0, 1.0 - SHAKING / maxf(moved.length(), SHAKING))
+		moved = _steady(limb.wrist - limb.found_from)
 	limb.found = limb.found_wrist + moved
 	limb.goal_spot = limb.found
 	limb.goal_knuckle = limb.found_knuckle + moved
+
+
+## A movement of the body model's wrist without its shaking.
+static func _steady(moved: Vector2) -> Vector2:
+	return moved * maxf(0.0, 1.0 - SHAKING / maxf(moved.length(), SHAKING))
+
+
+## From where a hand was on the last result's picture to where it should be sent now.
+func _since_result(limb: Limb) -> Vector2:
+	if shown_ms == 0 or limb.trail.is_empty():
+		return Vector2.ZERO
+	var late := shown_ms + GLIDE_MS - limb.trail[-1].z # Of that result, in milliseconds.
+	if late < 0.0:
+		return _steady(_wrist_at(limb, shown_ms + GLIDE_MS) - limb.wrist)
+	return (limb.velocity * minf(late / 1000.0, LONGEST_LEAD)).limit_length(MOST_AHEAD)
 
 
 ## Whether an arm moves so fast that it should be looked for as often as possible.
@@ -382,8 +398,7 @@ func update(delta: float, before_arms := Callable()) -> void:
 		# A forearm that is out of view continues the line of the upper arm.
 		limb.lower = toward(limb.lower, toward(limb.upper, limb.goal_lower, limb.weight_lower), blend)
 		limb.hand.update(delta, limb.follow_lower)
-		limb.result_age += delta
-		var ahead := (limb.velocity * (LEAD + minf(limb.result_age, NEXT_RESULT))).limit_length(MOST_AHEAD)
+		var ahead := _since_result(limb)
 		if limb.weight_lower > 0.0:
 			var moved := glide(limb.spot, limb.spot_speed, limb.goal_spot + ahead, delta)
 			limb.spot = moved[0]

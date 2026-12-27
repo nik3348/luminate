@@ -4,7 +4,9 @@ extends Control
 ## choice, rotation and mirroring. All Android-specific camera code lives here.
 
 signal status_changed(text: String)
-## Emitted when a new camera image is on screen.
+## Emitted when the camera has sent a new image, for tracking.
+signal frame_taken
+## Emitted when a new image is on screen, HOLD_MS later.
 signal frame_shown
 
 ## As many pixels as the video and the screen have across.
@@ -20,6 +22,12 @@ const SLOW := 38.0
 const SLOW_SECONDS := 8
 ## Longest side of the images handed to face tracking.
 const SMALL_SIDE := 640.0
+## Pictures are shown this many milliseconds after they came, so that tracking has found the
+## user on them by then, and the character moves together with them.
+const HOLD_MS := 170
+## Room for the pictures that wait, at 30 a second: the one on screen, up to six later ones,
+## and the next.
+const SLOTS := 8
 ## Seconds without a new picture after which the camera is opened again. Android can
 ## restart its camera service, and says nothing about it.
 const STALL := 3.0
@@ -54,7 +62,11 @@ var _paused := false
 var _silent := 0.0
 var _reopen := false
 var _failed := false
-var _preview := ColorRect.new()
+var _preview := TextureRect.new()
+var _material := ShaderMaterial.new() # Turns the camera's image into a picture.
+var _slots: Array[Slot] = [] # Used in turn.
+var _shown := -1
+var _newest := -1
 var _small := SubViewport.new()
 var _small_rect := ColorRect.new()
 var _frames := 0
@@ -63,18 +75,34 @@ var _gaps: Array[int] = []
 var _elapsed := 0.0
 
 
+## A picture that waits to be shown.
+class Slot:
+	var viewport := SubViewport.new()
+	var rect := ColorRect.new()
+	var ms := 0 # When it came.
+	var place := Rect2()
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	_preview.material = ShaderMaterial.new()
-	_preview.material.shader = preload("res://camera/camera.gdshader")
+	_material.shader = preload("res://camera/camera.gdshader")
+	for i in SLOTS:
+		var slot := Slot.new()
+		slot.viewport.disable_3d = true
+		slot.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		slot.rect.material = _material
+		slot.viewport.add_child(slot.rect)
+		add_child(slot.viewport)
+		_slots.append(slot)
+	_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_preview.mouse_filter = MOUSE_FILTER_IGNORE
 	_preview.hide()
 	add_child(_preview)
-	# A small copy of the preview, drawn on request and read back for tracking.
+	# A small copy of the newest picture, drawn on request and read back for tracking.
 	_small.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_small.disable_3d = true
-	_small_rect.material = _preview.material.duplicate()
+	_small_rect.material = _material.duplicate()
 	_small_rect.material.set_shader_parameter("shrink", true)
 	_small.add_child(_small_rect)
 	add_child(_small)
@@ -89,13 +117,24 @@ func has_picture() -> bool:
 	return _preview.visible and image_rect().has_area()
 
 
-## Returns the current image as shown: upright, and mirrored if the preview is.
+## When the picture on screen came, in the time of Time.get_ticks_msec().
+func shown_ms() -> int:
+	return _slots[_shown].ms if _shown >= 0 else 0
+
+
+## Returns the newest image, which is not on screen yet: upright, and mirrored if the preview
+## is. Its "ms" metadata tells when it came.
 func capture() -> Image:
-	_small.size = Vector2i(_preview.size * SMALL_SIDE / maxf(_preview.size.x, _preview.size.y))
+	var full := _slots[_newest].place.size
+	_small.size = Vector2i(full * SMALL_SIDE / maxf(full.x, full.y))
 	_small_rect.size = _small.size
 	_small.render_target_update_mode = SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
-	return await ImageReader.read(_small)
+	var ms := _last_frame
+	var image: Image = await ImageReader.read(_small)
+	if image:
+		image.set_meta("ms", ms)
+	return image
 
 
 ## Switches to a camera without blocking. `FEED_BACK` picks the rear camera.
@@ -160,6 +199,7 @@ func _finish_switch() -> void:
 		_open = null
 		feed = null
 		_preview.hide()
+		_shown = _newest # Those that wait are not shown any more.
 		if gave_up: # _process tries again after a while.
 			if not _failed:
 				status_changed.emit("Could not open the camera. Trying again...")
@@ -212,7 +252,7 @@ func _worker_ends() -> bool:
 	return true
 
 
-## Puts a camera's images on screen.
+## Takes the pictures from a camera from now on.
 func show_feed(f: CameraFeed) -> void:
 	feed = f
 	_set_parameter("mirror", f.get_position() == CameraFeed.FEED_FRONT)
@@ -223,10 +263,10 @@ func show_feed(f: CameraFeed) -> void:
 		_set_parameter(plane[0], tex)
 
 
-## For the preview and for its small copy.
+## For the pictures and for the small copy.
 func _set_parameter(parameter: String, value: Variant) -> void:
-	for rect: ColorRect in [_preview, _small_rect]:
-		(rect.material as ShaderMaterial).set_shader_parameter(parameter, value)
+	for material: ShaderMaterial in [_material, _small_rect.material]:
+		material.set_shader_parameter(parameter, value)
 
 
 ## Takes the app's speed, once a second, and asks for smaller pictures if it stays low.
@@ -269,8 +309,7 @@ func _on_frame() -> void:
 	_frames += 1
 	_gaps.append(Time.get_ticks_msec() - _last_frame)
 	_last_frame = Time.get_ticks_msec()
-	var mat: ShaderMaterial = _preview.material
-	var tex: CameraTexture = mat.get_shader_parameter("y_tex")
+	var tex: CameraTexture = _material.get_shader_parameter("y_tex")
 	var image := Vector2(tex.get_width(), tex.get_height())
 	if image.x <= 0 or image.y <= 0:
 		return
@@ -279,9 +318,42 @@ func _on_frame() -> void:
 	_set_parameter("angle", angle)
 	if absf(sin(angle)) > 0.5:
 		image = Vector2(image.y, image.x)
-	_preview.size = image * minf(size.x / image.x, size.y / image.y)
-	var free := size - _preview.size
-	_preview.position = Vector2(free.x / 2.0, clampf(free.y - bottom_space, 0.0, free.y / 2.0)).round()
+	image *= minf(size.x / image.x, size.y / image.y)
+	var free := size - image
+	_keep(Rect2(Vector2(free.x / 2.0, clampf(free.y - bottom_space, 0.0, free.y / 2.0)).round(), image))
+	frame_taken.emit()
+
+
+## Draws the camera's image into the next slot, where it waits until it is shown.
+func _keep(place: Rect2) -> void:
+	var next := (_newest + 1) % SLOTS
+	if next == _shown: # Far more pictures than usual came at once.
+		return
+	var slot := _slots[next]
+	slot.ms = _last_frame
+	slot.place = place
+	slot.viewport.size = Vector2i(place.size.ceil())
+	slot.rect.size = slot.viewport.size
+	slot.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_newest = next
+	if not _preview.visible: # The first does not wait.
+		_show(next)
+
+
+## Shows the newest picture that has waited long enough.
+func _show_due() -> void:
+	var due := _shown
+	while due != _newest and _slots[(due + 1) % SLOTS].ms <= Time.get_ticks_msec() - HOLD_MS:
+		due = (due + 1) % SLOTS
+	if due != _shown:
+		_show(due)
+
+
+func _show(index: int) -> void:
+	_shown = index
+	_preview.texture = _slots[index].viewport.get_texture()
+	_preview.position = _slots[index].place.position
+	_preview.size = _slots[index].place.size
 	_preview.show()
 	frame_shown.emit()
 
@@ -289,6 +361,7 @@ func _on_frame() -> void:
 func _process(delta: float) -> void:
 	if _worker and not _worker.is_alive():
 		_finish_switch()
+	_show_due()
 	_silent += minf(delta, 0.25) # The first frame after a pause can be very long.
 	if _worker and _silent > STUCK and not _failed and not _paused:
 		_failed = true

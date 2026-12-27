@@ -38,9 +38,9 @@ func is_due() -> bool:
 	return Time.get_ticks_msec() - _last_ms >= interval_ms
 
 
-func submit(image: Image) -> void:
+func submit(image: Image, ms: int) -> void:
 	_last_ms = Time.get_ticks_msec()
-	super(image)
+	super(image, ms)
 
 
 func _model() -> String:

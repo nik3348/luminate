@@ -1,5 +1,6 @@
 extends "res://test/base_test.gd"
-## How late the character's hand is when the user's moves fast, with the tracking's real
+## How far behind the shown picture the character's hand is when the user's moves fast, with
+## the picture held back as in CameraView, and the tracking's real
 ## rhythm: the hand model answers late and loses a fast hand, the body model does not.
 ##   godot --path app res://test/delay_test.tscn
 
@@ -11,9 +12,9 @@ const BLUR := 0.9 # Picture widths a second at which the hand model loses a hand
 const CAMERAS := [30.0, 20.0] # Pictures a second, in good and in bad conditions.
 const OFFSET := Vector2(0.04, 0.05) # The two models never agree exactly.
 
-## The most that is good enough, in seconds, for a move that takes so long. Without looking
-## ahead all were 0.15-0.18. A sudden flick is still that late: jumping after it looks worse.
-const LATE := {0.15: 0.17, 0.25: 0.165, 0.4: 0.135, 0.8: 0.1}
+## The most that is good enough, in seconds, for a move that takes so long. Early is as bad
+## as late. Before the picture was held back, they were up to 0.13 late, and flicks 0.17.
+const LATE := {0.15: 0.05, 0.25: 0.05, 0.4: 0.04, 0.8: 0.03}
 ## How rough the drawn movement may be: its acceleration beyond the user's, in picture widths/s².
 ## It was 16 before hands glided, and 56 when they followed every result at once.
 const ROUGH := 10.0
@@ -31,8 +32,8 @@ func _ready() -> void:
 		tries += 1
 		var path := func(t: float) -> Vector2: return Vector2(0.45 + 0.4 * smoothstep(1.0, 1.0 + time, t), 0.7)
 		var run := _follow(skeleton, path, 0.0, 2.6)
-		var delay := _delay(run, path)
-		check("camera %d fps, moving within %.2f s: %.0f ms late" % [camera, time, delay * 1000], delay < LATE[time])
+		var delay := _delay(run)
+		check("camera %d fps, moving within %.2f s: %.0f ms late" % [camera, time, delay * 1000], absf(delay) < LATE[time])
 		var over := 0.0
 		for sample: Array in run:
 			over = maxf(over, sample[1].x - 0.85)
@@ -45,9 +46,9 @@ func _ready() -> void:
 		var widest := 0.0
 		var samples := _follow(skeleton, wave, 0.0, 4.0).filter(func(sample: Array) -> bool: return sample[0] > 1.0)
 		for sample: Array in samples:
-			error += absf(sample[1].x - wave.call(sample[0]).x) / samples.size()
+			error += absf(sample[1].x - sample[2].x) / samples.size()
 			widest = maxf(widest, absf(sample[1].x - 0.6))
-		check("camera %d fps, waving: %.3f off on average, %.2f as wide" % [fps, error, widest / 0.12], error < 0.075 and widest < 0.14)
+		check("camera %d fps, waving: %.3f off on average, %.2f as wide" % [fps, error, widest / 0.12], error < 0.03 and widest < 0.14)
 	uneven = true
 	for fps: float in CAMERAS:
 		camera = fps
@@ -57,8 +58,8 @@ func _ready() -> void:
 			var rough := _roughness(run, wave)
 			var error := 0.0
 			for sample: Array in run:
-				error += absf(sample[1].x - wave.call(sample[0]).x) / run.size()
-			check("camera %d fps, waving %.1f times a second, uneven: %.1f rough, %.3f off" % [fps, speed, rough, error], rough < ROUGH and error < 0.1)
+				error += absf(sample[1].x - sample[2].x) / run.size()
+			check("camera %d fps, waving %.1f times a second, uneven: %.1f rough, %.3f off" % [fps, speed, rough, error], rough < ROUGH and error < 0.04)
 	uneven = false
 	camera = CAMERAS[0]
 	var still := func(_t: float) -> Vector2: return Vector2(0.6, 0.7)
@@ -78,15 +79,44 @@ func _ready() -> void:
 		if sample[0] > 1.0:
 			wild = maxf(wild, sample[1].distance_to(still.call(0.0)))
 	check("a wrist that jumps elsewhere is not believed, %.3f off" % wild, wild < 0.02)
+	_head()
 	finish()
 
 
+## The head has to be on the shown picture too, which is older than the newest result.
+func _head() -> void:
+	var view := AvatarView.new()
+	view.size = Vector2(540, 960)
+	add_child(view)
+	view.show_model(load(CharacterStore.SAMPLE).instantiate())
+	view.set_process(false)
+	var place := func(ms: int) -> float: return 0.5 + 0.2 * sin(ms / 1000.0 * TAU * 0.8)
+	var error := 0.0
+	var count := 0
+	for i in 240:
+		var now := 5000 + roundi(i * 1000 / 60.0)
+		if i % 2 == 0: # Its result takes 80 ms.
+			var face := FaceTracker.Face.new()
+			face.ms = now - 80
+			face.eyes = Vector2(place.call(now - 80), 0.4)
+			face.distance = 50.0
+			face.rotation = Quaternion.IDENTITY
+			view.follow(face, Rect2(Vector2.ZERO, view.size))
+		view.shown_ms = now - CameraView.HOLD_MS
+		view._process(1.0 / 60.0)
+		if i > 60:
+			error += absf(view._screen.x - place.call(view.shown_ms))
+			count += 1
+	check("a moving head is %.4f off the shown picture" % (error / count), error / count < 0.012)
+	view.free()
+
+
 ## Average time by which the hand follows the path, as the area between the two.
-func _delay(run: Array, path: Callable) -> float:
+func _delay(run: Array) -> float:
 	var area := 0.0
 	for sample: Array in run:
 		if sample[0] > 0.9:
-			area += (path.call(sample[0]).x - sample[1].x) / 60.0
+			area += (sample[2].x - sample[1].x) / 60.0
 	return area / 0.4
 
 
@@ -102,12 +132,14 @@ func _roughness(run: Array, path: Callable) -> float:
 	return sqrt(sum / count)
 
 
-## Returns the time and the place of the character's hand on the picture, 60 times a second.
+## Returns the time that is shown, the place of the character's hand, and that of the user's
+## on the shown picture, 60 times a second.
 func _follow(skeleton: Skeleton3D, path: Callable, noise: float, length: float, jumps := false) -> Array:
 	seed(1)
 	var pose := BodyPose.new(skeleton)
 	var waiting := [] # Results still being worked out: when they are ready, and what.
 	var out := []
+	var pictures := [] # When each came, and where the hand is on it.
 	var next := {picture = 0.0, body = 0.0, hand = 0.0}
 	var t := 0.0
 	while t < length:
@@ -115,6 +147,7 @@ func _follow(skeleton: Skeleton3D, path: Callable, noise: float, length: float, 
 			# The app only learns of a picture some time after it was taken.
 			var at: Vector2 = path.call(next.picture - randf_range(0.0, 0.015) if uneven else t)
 			next.picture += 1.0 / camera
+			pictures.append([t, at])
 			var slower := randf_range(0.6, 1.6) if uneven else 1.0
 			var ms := roundi(t * 1000) + 5000
 			if t >= next.body - 0.001:
@@ -135,8 +168,11 @@ func _follow(skeleton: Skeleton3D, path: Callable, noise: float, length: float, 
 					pose.follow_hands(result[1])
 				else:
 					pose.follow(result[1])
+		while pictures.size() > 1 and pictures[1][0] <= t - CameraView.HOLD_MS / 1000.0:
+			pictures.pop_front()
+		pose.shown_ms = roundi(pictures[0][0] * 1000) + 5000
 		pose.update(1.0 / 60.0)
-		out.append([t, pose._limbs[0].spot])
+		out.append([t - CameraView.HOLD_MS / 1000.0, pose._limbs[0].spot, pictures[0][1]])
 		t += 1.0 / 60.0
 	return out
 

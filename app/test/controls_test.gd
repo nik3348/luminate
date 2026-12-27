@@ -42,7 +42,7 @@ func _ready() -> void:
 	await _show(main, y, cbcr)
 	check("flip opens the back camera", main.camera_view.feed.get_name() == "back" and main.camera_view.feed.feed_is_active)
 	check("only one camera is active", CameraServer.feeds().filter(func(f): return f.feed_is_active).size() == 1)
-	check("back camera is not mirrored", main.camera_view._preview.material.get_shader_parameter("mirror") == false)
+	check("back camera is not mirrored", main.camera_view._material.get_shader_parameter("mirror") == false)
 	check("Recenter shows once it is moved, inside the picture", main.recenter.visible and main.frame.area.encloses(main.recenter.get_global_rect()))
 	get_viewport().get_texture().get_image().save_png(OS.get_cmdline_user_args()[0])
 	print("flip ", main.controls.flip.get_global_rect(), " slider ", slider.get_global_rect(), " screen ", main.size)

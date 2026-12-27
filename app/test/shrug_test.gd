@@ -145,7 +145,7 @@ func _photos() -> void:
 			var neck := 0.0
 			var most := 0.0
 			for i in 25:
-				tracker.submit(frame.duplicate())
+				tracker.submit(frame.duplicate(), Time.get_ticks_msec())
 				var body: BodyTracker.Body = await tracker.tracked
 				neck = body.neck if body else 0.0
 				shrug.follow(neck)

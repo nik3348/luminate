@@ -16,8 +16,13 @@ curl -fsSL --retry 3 -o "$tmp/hand_landmarker.task" https://storage.googleapis.c
 fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1  hand_landmarker.task
 SUMS
 )
+# Keep the Linux library for this computer's processor only.
+case "$(uname -m)" in
+	aarch64 | arm64) other=x86_64 ;;
+	*) other=arm64 ;;
+esac
 unzip -qo "$tmp/gdmp.zip" 'addons/GDMP/*' -x '*/GDMP.ios.xcframework/*' '*.wasm' '*macos*' '*windows*' \
-	'*/arm64/libGDMP.linux.so' '*/x86_64/libGDMP.android.so' -d "$root/app"
+	"*/$other/libGDMP.linux.so" '*/x86_64/libGDMP.android.so' -d "$root/app"
 mkdir -p "$root/app/tracking"
 cp "$tmp"/*.task "$root/app/tracking/"
 echo "Dependencies ready."

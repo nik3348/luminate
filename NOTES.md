@@ -65,6 +65,9 @@ Characters (add, switch, remove, unusable files):
 - Tried on one phone: Nothing Phone (2), Android 16, arm64.
 - Godot 4.8 in `~/.local/opt/godot-4.8`, JDK 17 in `~/.local/opt/jdk-17`,
   Android SDK in `~/Android/Sdk`. Renderer: Compatibility (OpenGL).
+- Also works on ARM Linux (arm64, Ubuntu 24.04): Godot and GDMP have ARM versions. Google's
+  build tools are x86 only and run through qemu (`qemu-user-static`). On 4 cores without a
+  graphics chip, 3 tests at a time hit their time limit; `./test_all.sh 1` passes in 290 s.
 
 ## Decisions and findings
 - godot-vrm (MIT), copied from commit e15199f. Characters load at

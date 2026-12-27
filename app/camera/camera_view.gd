@@ -7,9 +7,17 @@ signal status_changed(text: String)
 ## Emitted when a new camera image is on screen.
 signal frame_shown
 
-const TALL := Vector2i(1280, 720)
+## As many pixels as the video and the screen have across.
+const TALL := Vector2i(1920, 1080)
 ## The shape of the whole sensor. Tall pictures are cut from it, at the sides.
-const WIDE := Vector2i(1280, 960)
+const WIDE := Vector2i(1440, 1080)
+## The same for phones that cannot keep up; see judge().
+const LIGHT_TALL := Vector2i(1280, 720)
+const LIGHT_WIDE := Vector2i(1280, 960)
+## The app is too slow when it draws fewer pictures a second than this, for so many
+## seconds in a row.
+const SLOW := 38.0
+const SLOW_SECONDS := 8
 ## Longest side of the images handed to face tracking.
 const SMALL_SIDE := 640.0
 ## Seconds without a new picture after which the camera is opened again. Android can
@@ -23,13 +31,20 @@ const STUCK := 10.0
 ## The camera whose image is on screen.
 var feed: CameraFeed
 var fps := 0.0
+## Of the camera's image, as the camera sends it.
+var image_size := Vector2i.ZERO
 ## Whether to show the whole sensor. Takes effect at the next start().
 var wide := false
+## Whether the camera is asked for smaller pictures. Lasts until the app is closed.
+var light := false
+## Keeps the size of the pictures as it is, during a recording.
+var hold := false
 ## Height at the bottom to keep clear of the picture, if there is room.
 var bottom_space := 0.0
 var _wanted: CameraFeed
 var _open: CameraFeed # Open, or being opened by the worker.
 var _open_wide := false
+var _slow_seconds := 0
 var _worker: Thread
 static var _stuck: Array[Thread] = []
 var _paused := false
@@ -54,7 +69,8 @@ func _ready() -> void:
 	# A small copy of the preview, drawn on request and read back for tracking.
 	_small.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_small.disable_3d = true
-	_small_rect.material = _preview.material
+	_small_rect.material = _preview.material.duplicate()
+	_small_rect.material.set_shader_parameter("shrink", true)
 	_small.add_child(_small_rect)
 	add_child(_small)
 
@@ -105,6 +121,7 @@ func _switch() -> void:
 		return
 	_reopen = false
 	_silent = 0.0
+	_slow_seconds = 0
 	var old := _open
 	_open = _wanted
 	_open_wide = wide
@@ -193,18 +210,36 @@ func _worker_ends() -> bool:
 ## Puts a camera's images on screen.
 func show_feed(f: CameraFeed) -> void:
 	feed = f
-	var mat: ShaderMaterial = _preview.material
-	mat.set_shader_parameter("mirror", f.get_position() == CameraFeed.FEED_FRONT)
+	_set_parameter("mirror", f.get_position() == CameraFeed.FEED_FRONT)
 	for plane in [["y_tex", CameraServer.FEED_Y_IMAGE], ["cbcr_tex", CameraServer.FEED_CBCR_IMAGE]]:
 		var tex := CameraTexture.new()
 		tex.camera_feed_id = f.get_id()
 		tex.which_feed = plane[1]
-		mat.set_shader_parameter(plane[0], tex)
+		_set_parameter(plane[0], tex)
+
+
+## For the preview and for its small copy.
+func _set_parameter(parameter: String, value: Variant) -> void:
+	for rect: ColorRect in [_preview, _small_rect]:
+		(rect.material as ShaderMaterial).set_shader_parameter(parameter, value)
+
+
+## Takes the app's speed, once a second, and asks for smaller pictures if it stays low.
+func judge(app_fps: float) -> void:
+	if light or hold or _paused or _worker or not has_picture() or app_fps >= SLOW:
+		_slow_seconds = 0
+		return
+	_slow_seconds += 1
+	if _slow_seconds >= SLOW_SECONDS:
+		print("The app is slow, so the camera gets a smaller picture.")
+		light = true
+		_reopen = true
+		_switch()
 
 
 ## The format closest to the wanted size, of the wanted shape if there is one.
 func _pick_format(formats: Array) -> int:
-	var target := WIDE if wide else TALL
+	var target := (LIGHT_WIDE if wide else LIGHT_TALL) if light else (WIDE if wide else TALL)
 	var best := -1
 	var best_diff := INF
 	for i in formats.size():
@@ -232,8 +267,9 @@ func _on_frame() -> void:
 	var image := Vector2(tex.get_width(), tex.get_height())
 	if image.x <= 0 or image.y <= 0:
 		return
+	image_size = image
 	var angle := feed.feed_transform.get_rotation()
-	mat.set_shader_parameter("angle", angle)
+	_set_parameter("angle", angle)
 	if absf(sin(angle)) > 0.5:
 		image = Vector2(image.y, image.x)
 	_preview.size = image * minf(size.x / image.x, size.y / image.y)

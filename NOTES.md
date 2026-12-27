@@ -88,7 +88,14 @@ Characters (add, switch, remove, unusable files):
   black around it (`picture_frame.gd`). Filling the screen instead would cut a
   fifth off its width, and arms and hands with it. The black also hides the parts
   of the character that a recording would not contain.
-- The Wide button asks for 1280x960, the whole 4:3 sensor, in place of 1280x720: a
+- The camera films at 1920x1080, or 1440x1080 in Wide, so its picture has as many pixels
+  across as the screen and the video. It was 1280x720, enlarged by half. If the app draws
+  fewer than 38 pictures a second for 8 seconds, `CameraView.judge()` asks for the old
+  size until the app is closed, but never during a recording. How fast a phone is with the
+  larger size has not been measured; the size and speed are in the log every second.
+- Tracking still gets a copy of 640 pixels high. `camera.gdshader` averages for it, because
+  a third of the size with plain filtering skips pixels, which is noise to the models.
+- The Wide button asks for the whole 4:3 sensor in place of 16:9: a
   third more at the sides, nothing more above or below, and 1080x1440 videos. It is
   the widest possible: both cameras report a smallest zoom of 1.0, and Android does
   not offer the ultra-wide lens to the app. An open camera refuses a new format, so
@@ -215,6 +222,6 @@ Characters (add, switch, remove, unusable files):
 - Speech and Flip in a real recording, the Android side of photos and of the clips page,
   and full-body shots of a moving person.
 - In Wide, the front camera sometimes gives 19-23 fps in place of 30; the cause is unknown.
-- Ideas: film sharper than 1280x720, light the character like the room, a shadow on the
+- Ideas: light the character like the room, a shadow on the
   floor, replace the background, eye direction, shrugging, set expressions, an app icon,
   first-run help, a smaller app (118 MB), iOS.

@@ -424,6 +424,7 @@ func _on_body_tracked(body: BodyTracker.Body) -> void:
 func _process(delta: float) -> void:
 	if recorder.recording and more.limit > 0 and recorder.seconds >= more.limit:
 		recorder.stop()
+	camera_view.hold = recorder.recording or countdown.running
 	controls.show_recording(recorder.recording, int(recorder.seconds), countdown.running)
 	var signing := more.hand_sign and Time.get_ticks_msec() - _sign_ms < HandSign.GAP_MS
 	controls.show_sign(hand_sign.progress if signing else 0.0)
@@ -431,8 +432,10 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	if _elapsed < 1.0:
 		return
-	print("%s: camera %.0f fps, app %d fps (slowest %.0f ms), tracking %.0f fps (%.0f ms), body %.0f fps (%.0f ms), hands %.0f fps (%.0f ms), arms %s, legs %s | %s" % [
-			camera_view.feed.get_name() if camera_view.feed else "none", camera_view.fps, Engine.get_frames_per_second(), _slowest * 1000.0, _results / _elapsed, tracker.detect_ms,
+	if OS.has_feature("mobile"): # Computers draw this in software, slowly.
+		camera_view.judge(Engine.get_frames_per_second())
+	print("%s: camera %s %.0f fps, app %d fps (slowest %.0f ms), tracking %.0f fps (%.0f ms), body %.0f fps (%.0f ms), hands %.0f fps (%.0f ms), arms %s, legs %s | %s" % [
+			camera_view.feed.get_name() if camera_view.feed else "none", camera_view.image_size, camera_view.fps, Engine.get_frames_per_second(), _slowest * 1000.0, _results / _elapsed, tracker.detect_ms,
 			_bodies / _elapsed, body_tracker.detect_ms, _hands / _elapsed, hand_tracker.detect_ms, avatar_view.body_pose.describe() if avatar_view.body_pose else "none",
 			avatar_view.body_pose.legs.describe() if avatar_view.body_pose else "none", _describe()])
 	_results = 0

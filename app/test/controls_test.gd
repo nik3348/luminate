@@ -80,7 +80,7 @@ func _ready() -> void:
 	main = await _launch()
 	check("an old full-body drag no longer applies up close", main.avatar_view.nudge == Vector2.ZERO and main.avatar_view.nudge_whole == Vector2(4, 91))
 	await _show(main, y, cbcr)
-	check("wide survives a restart, %s" % main.camera_view.feed.chosen, main.camera_view.feed.chosen == "1280x960" and main.controls.wide.button_pressed)
+	check("wide survives a restart, %s" % main.camera_view.feed.chosen, main.camera_view.feed.chosen == "1440x1080" and main.controls.wide.button_pressed)
 	check("the smallest size survives a restart, %.2f" % main.avatar_view.size_factor, main.avatar_view.size_factor == 0.5)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://settings.cfg"))
 	print("PASS" if failures == 0 else "FAIL: %d" % failures)
@@ -127,7 +127,7 @@ func _placement(main: Control) -> void:
 func _wide(main: Control, y: Image, cbcr: Image) -> void:
 	var button: Button = main.controls.wide
 	var tall: Rect2 = main.frame.area
-	check("starts tall, %s" % main.camera_view.feed.chosen, main.camera_view.feed.chosen == "1280x720" and not button.button_pressed)
+	check("starts tall, %s" % main.camera_view.feed.chosen, main.camera_view.feed.chosen == "1920x1080" and not button.button_pressed)
 	for other: Button in [main.controls.character, main.controls.record, main.controls.flip, button]:
 		check("%s fits on the screen" % other.text, main.get_rect().encloses(other.get_global_rect()))
 	await _tap(button.get_global_rect().get_center())
@@ -135,24 +135,24 @@ func _wide(main: Control, y: Image, cbcr: Image) -> void:
 	var wide_cbcr := Image.create(32, 24, false, Image.FORMAT_RG8)
 	await _show(main, wide_y, wide_cbcr)
 	var feed: FakeFeed = main.camera_view.feed
-	check("wide asks for the whole sensor, %s" % feed.chosen, feed.chosen == "1280x960" and feed.feed_is_active and button.button_pressed)
+	check("wide asks for the whole sensor, %s" % feed.chosen, feed.chosen == "1440x1080" and feed.feed_is_active and button.button_pressed)
 	var area: Rect2 = main.frame.area
 	check("the wide picture is 3:4 and as wide as the tall one, %s" % area, absf(area.size.x / area.size.y - 0.75) < 0.01 and absf(area.size.x - tall.size.x) < 1.0)
 	check("and clear of the controls", area.end.y <= main.controls.position.y)
 	get_viewport().get_texture().get_image().save_png(OS.get_cmdline_user_args()[0].replace(".png", "_wide.png"))
 	await _tap(main.controls.flip.get_global_rect().get_center())
 	await _show(main, wide_y, wide_cbcr)
-	check("the other camera is wide too, %s" % main.camera_view.feed.chosen, main.camera_view.feed != feed and main.camera_view.feed.chosen == "1280x960")
+	check("the other camera is wide too, %s" % main.camera_view.feed.chosen, main.camera_view.feed != feed and main.camera_view.feed.chosen == "1440x1080")
 	for i in 2: # The second tap comes while the first is still being handled.
 		await _tap(button.get_global_rect().get_center())
 	await _show(main, wide_y, wide_cbcr)
-	check("two quick taps end where they began, %s" % main.camera_view.feed.chosen, main.camera_view.feed.chosen == "1280x960" and main.camera_view.feed.feed_is_active)
+	check("two quick taps end where they began, %s" % main.camera_view.feed.chosen, main.camera_view.feed.chosen == "1440x1080" and main.camera_view.feed.feed_is_active)
 	main.controls.show_recording(true, 0)
 	check("the shape cannot change during a recording", button.disabled)
 	main.controls.show_recording(false, 0)
 	await _tap(button.get_global_rect().get_center())
 	await _show(main, y, cbcr)
-	check("tall is as it was, %s %s" % [main.camera_view.feed.chosen, main.frame.area], main.camera_view.feed.chosen == "1280x720" and main.frame.area.is_equal_approx(tall))
+	check("tall is as it was, %s %s" % [main.camera_view.feed.chosen, main.frame.area], main.camera_view.feed.chosen == "1920x1080" and main.frame.area.is_equal_approx(tall))
 
 
 func _reset(main: Control) -> void:

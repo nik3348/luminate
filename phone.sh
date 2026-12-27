@@ -49,7 +49,7 @@ pid_of() { phone 5 shell pidof "$package" 2>/dev/null | tr -d '\r' || true; }
 
 install_and_launch() {
 	[ -s "$root/build/$name.apk" ] || die "build/$name.apk is missing. Build it first."
-	phone 90 install -r "$root/build/$name.apk" | tail -1
+	phone 300 install -r "$root/build/$name.apk" | tail -1
 	phone 15 shell am start -S -W -n "$package/com.godot.game.GodotAppLauncher" | grep -E 'Status|Error' || true
 }
 
@@ -79,21 +79,26 @@ clip() {
 	done
 }
 
-# Tests and builds at the same time, then installs without opening the app: its owner
+# Tests and builds, at the same time on a larger computer, then installs without opening the app: its owner
 # may be using the phone.
 update() {
 	local tests=0 build=0 tester
 	mkdir -p "$root/build"
 	# New scripts are unknown until an import. Once here, so the two do not both do it.
 	timeout 90 "${GODOT:-$HOME/.local/bin/godot}" --headless --path "$root/app" --import > "$root/build/import.log" 2>&1 || true
-	"$root/test_all.sh" 2 & # The build needs memory too.
-	tester=$!
-	"$root/build.sh" app > "$root/build/app.log" 2>&1 || build=$?
-	wait "$tester" || tests=$?
+	if [ "$(nproc)" -le 4 ]; then # Together they would make the tests run out of time.
+		"$root/test_all.sh" 1 || tests=$?
+		"$root/build.sh" app > "$root/build/app.log" 2>&1 || build=$?
+	else
+		"$root/test_all.sh" 2 & # The build needs memory too.
+		tester=$!
+		"$root/build.sh" app > "$root/build/app.log" 2>&1 || build=$?
+		wait "$tester" || tests=$?
+	fi
 	[ "$build" = 0 ] || { grep -E 'error:|FAILED' "$root/build/app.log" | tail -20; die "Build failed, nothing installed. Full log: build/app.log"; }
 	[ "$tests" = 0 ] || die "Nothing installed, because of the failed tests."
 	connect # Godot may have stopped adb when it exited.
-	phone 90 install -r "$root/build/app.apk" | tail -1
+	phone 300 install -r "$root/build/app.apk" | tail -1
 }
 
 case "${1:-}" in

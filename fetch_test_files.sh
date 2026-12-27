@@ -8,7 +8,7 @@ out="$root/build/test_files"
 photos=https://storage.googleapis.com/mediapipe-assets
 mkdir -p "$out"
 touch "$root/build/.gdignore"
-for photo in portrait fist thumb_up victory pointing_up male_full_height_hands; do
+for photo in portrait fist thumb_up victory pointing_up male_full_height_hands woman_hands; do
 	curl -fsSL --retry 3 -o "$out/$photo.jpg" "$photos/$photo.jpg"
 done
 # As tall as a phone's picture, with the person at the bottom.

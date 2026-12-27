@@ -19,7 +19,8 @@ func _init(model: Node3D) -> void:
 		return # A character without expressions still follows the head.
 	var player: AnimationPlayer = players[0]
 	var root := player.get_node(player.root_node)
-	for expression in ["blinkLeft", "blinkRight", "blink", "aa", "ih", "ou", "oh", "happy", "surprised"]:
+	for expression in ["blinkLeft", "blinkRight", "blink", "aa", "ih", "ou", "oh", "happy", "surprised",
+			"lookLeft", "lookRight", "lookUp", "lookDown"]:
 		if not player.has_animation(expression):
 			continue
 		var animation := player.get_animation(expression)
@@ -47,7 +48,8 @@ func shapes_of(expression: String) -> Array:
 	return _targets.get(expression, [])
 
 
-func update(scores: Dictionary, delta: float) -> void:
+## `look` is where the eyes look, from Gaze, which has smoothed it already.
+func update(scores: Dictionary, delta: float, look := Vector2.ZERO) -> void:
 	var goal := weights_for(scores)
 	var totals := {}
 	for key in _used:
@@ -57,6 +59,10 @@ func update(scores: Dictionary, delta: float) -> void:
 		_weights[expression] = lerpf(_weights.get(expression, 0.0), goal[expression], 1.0 - exp(-speed * delta))
 		for target in _targets.get(expression, []):
 			totals[[target[0], target[1]]] += target[2] * _weights[expression]
+	var looks := {"lookLeft": look.x, "lookRight": -look.x, "lookUp": look.y, "lookDown": -look.y}
+	for expression in looks:
+		for target in _targets.get(expression, []):
+			totals[[target[0], target[1]]] += target[2] * maxf(looks[expression], 0.0)
 	for key in totals:
 		key[0].set_blend_shape_value(key[1], clampf(totals[key], 0.0, 1.0))
 

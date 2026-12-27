@@ -6,6 +6,9 @@ class_name VrmLoader
 const GENERATE_TANGENT_ARRAYS := 8
 const USE_NAMED_SKIN_BINDS := 16
 
+## Degrees. Some files allow more, which would turn the iris out of sight.
+const MOST_EYE_TURN := 25.0
+
 static var _registered := false
 
 
@@ -43,7 +46,36 @@ static func load_file(path: String) -> Node3D:
 		# Without this, runtime models are drawn distorted (godot-vrm issue 157).
 		if skeleton.get_bone_count() > 0:
 			skeleton.set_bone_parent(0, skeleton.get_bone_parent(0))
+	model.set_meta("eye_limits", eye_limits(state.json))
 	return model
+
+
+## How many degrees a character's eye bones may turn: "outer" is away from the nose,
+## "inner" towards it, then "up" and "down". Empty if it does not look with bones. Read from
+## the file, because godot-vrm keeps other angles for VRM 1.0, and only the outer one.
+static func eye_limits(json: Dictionary) -> Dictionary:
+	var extensions := _part(json, "extensions")
+	var settings := _part(_part(extensions, "VRMC_vrm"), "lookAt")
+	var names := ["rangeMapHorizontalOuter", "rangeMapHorizontalInner", "rangeMapVerticalUp", "rangeMapVerticalDown"]
+	var kind: Variant = settings.get("type")
+	var angle := "outputScale"
+	if not extensions.has("VRMC_vrm"):
+		settings = _part(_part(extensions, "VRM"), "firstPerson")
+		names = ["lookAtHorizontalOuter", "lookAtHorizontalInner", "lookAtVerticalUp", "lookAtVerticalDown"]
+		kind = settings.get("lookAtTypeName")
+		angle = "yRange"
+	if str(kind).to_lower() != "bone":
+		return {}
+	var limits := {}
+	for i in names.size():
+		var degrees: Variant = _part(settings, names[i]).get(angle)
+		limits[["outer", "inner", "up", "down"][i]] = clampf(degrees, 0.0, MOST_EYE_TURN) if degrees is float or degrees is int else 0.0
+	return limits
+
+
+static func _part(of: Dictionary, name: String) -> Dictionary:
+	var part: Variant = of.get(name)
+	return part if part is Dictionary else {}
 
 
 ## The add-on only registers itself in the editor. Each part goes to the front of

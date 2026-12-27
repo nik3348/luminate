@@ -53,6 +53,10 @@ The room's light on the character (writes a photo in four kinds of light):
 How late the character's hand is when the user's moves fast, with simulated tracking:
     ./test.sh delay_test
 
+Eye direction, on each character and through both cameras (woman_hands.jpg is one of
+MediaPipe's test photos):
+    ./test.sh gaze_test /absolute/out.png /absolute/woman_hands.jpg [/absolute/a.vrm ...]
+
 Controls (simulated touches, fake cameras):
     ./test.sh controls_test /absolute/out.png
 A camera that goes silent, is slow, or gets stuck:
@@ -174,6 +178,21 @@ Characters (add, switch, remove, unusable files):
 - `Gallery.java` lists only what this installation of the app made; Android shows no
   more without extra permissions. Older clips stay in the phone's gallery.
 
+## Eye direction
+- `gaze.gd` makes one direction for both eyes out of MediaPipe's eight look scores. It turns
+  eye bones (`LeftEye`, `RightEye`), or `expressions.gd` uses the look expressions. Characters
+  with neither, or that look by moving a texture, keep their eyes still.
+- MediaPipe's "left" is the character's left here too, in both cameras' pictures. Checked on a
+  photo of someone whose head points one way and whose eyes point the other.
+- `VrmLoader.eye_limits()` reads how far eye bones may turn from the file itself: for VRM 1.0,
+  godot-vrm stores the angle times input/180, and the outer limit for both eyes.
+- A full glance uses the character's whole range. VRM's own scale expects 90 degrees for
+  that, which hardly moves the eyes of a character that is filmed.
+- Scores up to 0.12 count as straight ahead. Closed eyes keep their direction, because
+  the scores then say "down". The effect fades from 120 to 250 cm: on a photo made smaller,
+  the scores tremble little to 1.5 m, 4 times as much at 2 m and 12 times at 5 m.
+- It takes under 0.01 ms a frame on the computer.
+
 ## Body tracking
 - `body_tracker.gd` runs MediaPipe's pose lite model (5.8 MB, Apache 2.0) on its
   own thread, on at most every second camera image. It shares `image_worker.gd`
@@ -229,8 +248,9 @@ Characters (add, switch, remove, unusable files):
   59-60 fps, face 24-30, body 15 and hands 10 times a second.
 
 ## Not done or not checked yet
+- Eye direction on the phone, and with a VRM 1.0 character that has eye bones.
 - Speech and Flip in a real recording, the Android side of photos and of the clips page,
   and full-body shots of a moving person.
 - In Wide, the front camera sometimes gives 19-23 fps in place of 30; the cause is unknown.
-- Ideas: a shadow on the floor, replace the background, eye direction, shrugging, set
+- Ideas: a shadow on the floor, replace the background, shrugging, set
   expressions, an app icon, first-run help, a smaller app (118 MB), iOS.

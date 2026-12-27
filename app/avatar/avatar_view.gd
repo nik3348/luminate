@@ -36,6 +36,7 @@ var light := Color.WHITE
 var model: Node3D
 var skeleton: Skeleton3D
 var expressions: Expressions
+var gaze: Gaze
 var body_pose: BodyPose
 var _viewport := SubViewport.new()
 var _camera := Camera3D.new()
@@ -44,6 +45,7 @@ var _eyes := Vector3.ZERO # Midpoint between the eyes at rest, from the head bon
 var _eye_gap := 0.06
 var _scores := {}
 var _face_age := INF
+var _distance := 0.0 # Of the user's face, in centimetres.
 # Metres of the character's world that the screen covers when it is as tall as the
 # user, and how far that is used instead of fitting the face.
 var _goal_fit := 0.0
@@ -96,6 +98,7 @@ func show_model(new_model: Node3D) -> bool:
 	skeleton = skeletons[0]
 	_head = skeleton.find_bone("Head")
 	expressions = Expressions.new(model)
+	gaze = Gaze.new(skeleton, model.get_meta("eye_limits", {}))
 	_find_eyes()
 	body_pose = BodyPose.new(skeleton)
 	body_pose.point_at = _point_at
@@ -115,6 +118,7 @@ func follow(face: FaceTracker.Face, image_rect: Rect2) -> void:
 		return
 	_face_age = 0.0
 	_scores = face.shapes
+	_distance = face.distance
 	_goal_screen = (image_rect.position + face.eyes * image_rect.size) / size
 	_goal_span = 2.0 * face.distance * tan(deg_to_rad(FaceTracker.FOV) / 2.0) * size.y / image_rect.size.y
 	_goal_turn = face.rotation
@@ -173,7 +177,8 @@ func _process(delta: float) -> void:
 	_screen = _screen.lerp(_goal_screen, blend)
 	_span = lerpf(_span, _goal_span, blend)
 	_turn = _turn.slerp(_goal_turn, blend)
-	expressions.update(_scores, delta)
+	gaze.update(_scores, _distance, delta)
+	expressions.update(_scores, delta, gaze.look)
 	body_pose.update(delta, _place) # The arms need to know where everything is drawn.
 
 

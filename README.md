@@ -45,4 +45,6 @@ How it works, and why, is in [NOTES.md](NOTES.md).
 | [GDMP](https://github.com/j20001970/GDMP), downloaded by `fetch_deps.sh` | j20001970 | MIT |
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe) models, downloaded by `fetch_deps.sh` | Google | Apache 2.0 |
 
-No licence has been chosen yet for Lumi's own code.
+## Licence
+Lumi's own code is under the [MIT licence](LICENSE): use and change it as you like, but keep
+the copyright notice. Everything in the table above keeps its own licence.

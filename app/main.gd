@@ -27,6 +27,7 @@ var _loader: Thread
 var _after_countdown: Callable
 var _starting := false
 var _flash := ColorRect.new()
+var _light_ms := 0 # When the room's light was last measured.
 var _sign_ms := 0 # When hands were last looked at.
 var _back_frame := -1
 var _message := "" # Shown for a few seconds, over the lasting one below.
@@ -113,6 +114,7 @@ func _ready() -> void:
 	more.countdown = settings.get_value("filming", "countdown", 0)
 	more.limit = settings.get_value("filming", "limit", 0)
 	more.hand_sign = settings.get_value("filming", "hand_sign", false)
+	more.room_light = settings.get_value("filming", "room_light", true)
 	more.show_values()
 	controls.slider.value = settings.get_value("avatar", "size", 1.0)
 	avatar_view.size_factor = controls.slider.value # It sends no signal for the value it starts with.
@@ -372,6 +374,7 @@ func _save() -> void:
 	settings.set_value("filming", "countdown", more.countdown)
 	settings.set_value("filming", "limit", more.limit)
 	settings.set_value("filming", "hand_sign", more.hand_sign)
+	settings.set_value("filming", "room_light", more.room_light)
 	settings.save(SETTINGS)
 
 
@@ -388,6 +391,11 @@ func _on_frame() -> void:
 		_new_frame = false
 		var image: Image = await camera_view.capture()
 		if image:
+			if not more.room_light:
+				avatar_view.light = Color.WHITE
+			elif Time.get_ticks_msec() - _light_ms >= RoomLight.INTERVAL_MS:
+				_light_ms = Time.get_ticks_msec()
+				avatar_view.light = RoomLight.measure(image)
 			if body_tracker.is_due():
 				body_tracker.submit(image.duplicate())
 			if hand_tracker.is_due() and avatar_view.body_pose and avatar_view.body_pose.wants_hands():

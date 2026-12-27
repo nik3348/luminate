@@ -48,6 +48,8 @@ Hand signs (needs fist, thumb_up, victory and pointing_up .jpg from
 https://storage.googleapis.com/mediapipe-assets/ in one folder):
     ./test.sh hands_test /absolute/out.png /absolute/photos [/absolute/a.vrm ...]
 
+The room's light on the character (writes a photo in four kinds of light):
+    ./test.sh light_test /absolute/out.png /absolute/photo.png
 How late the character's hand is when the user's moves fast, with simulated tracking:
     ./test.sh delay_test
 
@@ -93,6 +95,11 @@ Characters (add, switch, remove, unusable files):
   fewer than 38 pictures a second for 8 seconds, `CameraView.judge()` asks for the old
   size until the app is closed, but never during a recording. How fast a phone is with the
   larger size has not been measured; the size and speed are in the log every second.
+- `room_light.gd` measures the room's light twice a second from the tracking copy, 0.14 ms
+  on the computer: brightness from the lighter fifth of the picture without glare, colour
+  from the average without colourful things, both copied in part. Not from the face: that
+  would darken the character for dark skin. `avatar_view.gd` tints the drawn layer with it,
+  because some materials ignore Godot's lights. It can be switched off in More.
 - Tracking still gets a copy of 640 pixels high. `camera.gdshader` averages for it, because
   a third of the size with plain filtering skips pixels, which is noise to the models.
 - The Wide button asks for the whole 4:3 sensor in place of 16:9: a
@@ -222,6 +229,5 @@ Characters (add, switch, remove, unusable files):
 - Speech and Flip in a real recording, the Android side of photos and of the clips page,
   and full-body shots of a moving person.
 - In Wide, the front camera sometimes gives 19-23 fps in place of 30; the cause is unknown.
-- Ideas: light the character like the room, a shadow on the
-  floor, replace the background, eye direction, shrugging, set expressions, an app icon,
-  first-run help, a smaller app (118 MB), iOS.
+- Ideas: a shadow on the floor, replace the background, eye direction, shrugging, set
+  expressions, an app icon, first-run help, a smaller app (118 MB), iOS.

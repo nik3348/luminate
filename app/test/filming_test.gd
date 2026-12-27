@@ -46,12 +46,14 @@ func _options() -> void:
 	check("the slider keeps some length, %.0f" % main.controls.slider.size.x, main.controls.slider.size.x > 200.0)
 	check("the picture is clear of the controls", main.frame.area.end.y <= main.controls.position.y)
 	_picture("")
+	await _light()
 	await _press(main.controls.more)
 	check("More opens", main.more.visible)
 	check("the hand sign is off by default", not main.more.hand_sign)
 	await _press(main.more.buttons.countdown)
 	await _press(main.more.buttons.limit)
 	await _press(main.more.buttons.hand_sign)
+	await _press(main.more.buttons.room_light)
 	check("options change: %s" % main.more.buttons.countdown.text, main.more.countdown == 3 and main.more.limit == 15 and main.more.hand_sign)
 	await _frames(2)
 	_picture("_more")
@@ -59,11 +61,27 @@ func _options() -> void:
 	main.free()
 	main = await _launch()
 	await _show(main, y, cbcr)
-	check("options survive a restart", main.more.countdown == 3 and main.more.limit == 15 and main.more.hand_sign and main.more.buttons.countdown.text == "Countdown: 3 s")
+	check("options survive a restart", main.more.countdown == 3 and main.more.limit == 15 and main.more.hand_sign and not main.more.room_light and main.more.buttons.countdown.text == "Countdown: 3 s")
 	await _press(main.controls.more)
 	main.notification(NOTIFICATION_WM_GO_BACK_REQUEST)
 	check("back closes More", not main.more.visible)
 	main.more.hand_sign = false
+
+
+## The camera's picture lights the character, unless that is switched off.
+func _light() -> void:
+	check("the room's light is matched by default", main.more.room_light)
+	var bright: Image = y
+	y = Image.create(64, 36, false, Image.FORMAT_R8)
+	y.fill(Color(0.15, 0, 0))
+	await _until(func() -> bool: return main.avatar_view.light.get_luminance() < 0.6 and main.avatar_view.modulate.get_luminance() < 0.7)
+	check("a dark room darkens the character, %.2f" % main.avatar_view.modulate.get_luminance(), main.avatar_view.modulate.get_luminance() < 0.7)
+	main.more.room_light = false
+	await _until(func() -> bool: return main.avatar_view.modulate.get_luminance() > 0.95)
+	check("not when it is switched off", main.avatar_view.light == Color.WHITE and main.avatar_view.modulate.get_luminance() > 0.95)
+	main.more.room_light = true
+	y = bright
+	main.camera_view._open.set_ycbcr_images(y, cbcr)
 
 
 func _recording() -> void:

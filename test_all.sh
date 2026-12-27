@@ -52,6 +52,7 @@ printf '%s\n' \
 	"recover	$files/portrait.jpg" \
 	"synthetic	$out/synthetic.png	$files/person.png" \
 	"delay_test" \
+	"light_test	$out/light.png	$files/person.png" \
 	"recorder" \
 	| xargs -d '\n' -P "$at_once" -I{} bash -c 'IFS=$'"'\t'"' read -ra words <<< "$1"; run "${words[@]}"' _ {}
 status=$?

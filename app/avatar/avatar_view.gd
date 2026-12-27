@@ -20,6 +20,7 @@ const POSE_SPEED := 20.0
 const FACE_HOLD := 0.3
 ## How fast the character changes between fitting the face and the whole body.
 const FIT_SPEED := 1.2
+const LIGHT_SPEED := 2.0
 
 ## The user's own adjustments. `nudge` is in centimetres at the user's face, so
 ## it keeps its place on them as they move closer or further away. Full-body shots
@@ -29,6 +30,8 @@ var nudge_whole := Vector2.ZERO
 ## The camera picture, as fractions of this view. The character's eyes stay in it.
 var picture := Rect2(0, 0, 1, 1)
 var size_factor := 1.0
+## The room's light, from RoomLight. The character changes to it gradually.
+var light := Color.WHITE
 
 var model: Node3D
 var skeleton: Skeleton3D
@@ -66,9 +69,9 @@ func _ready() -> void:
 	_viewport.msaa_3d = Viewport.MSAA_4X
 	add_child(_viewport)
 
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-30, 20, 0)
-	_viewport.add_child(light)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-30, 20, 0)
+	_viewport.add_child(sun)
 	var world := WorldEnvironment.new()
 	world.environment = Environment.new()
 	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -159,6 +162,8 @@ func _keep_inside(wanted: Vector2) -> Vector2:
 func _process(delta: float) -> void:
 	if model == null:
 		return
+	# Tints the drawn layer, because some materials ignore lights.
+	modulate = modulate.lerp(light, 1.0 - exp(-LIGHT_SPEED * delta))
 	_face_age += delta
 	if _face_age > FACE_HOLD:
 		_scores = {}

@@ -15,6 +15,8 @@ var countdown := 0
 var limit := 0
 ## Whether a victory sign starts and stops a recording.
 var hand_sign := false
+## Whether the character takes on the light of the room.
+var room_light := true
 var buttons := {}
 
 
@@ -37,6 +39,9 @@ func _ready() -> void:
 	help.modulate.a = 0.7
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(help)
+	_add("room_light", grey, func() -> void:
+		room_light = not room_light
+		_change())
 	_add("clips", Color(0.2, 0.42, 0.85), clips_pressed.emit)
 	_add("reset", grey, func() -> void:
 		hide() # To show the result.
@@ -49,6 +54,7 @@ func show_values() -> void:
 	buttons.countdown.text = "Countdown: %s" % _seconds(countdown)
 	buttons.limit.text = "Stop by itself: %s" % ("Off" if limit == 0 else "after %d s" % limit)
 	buttons.hand_sign.text = "Hand sign: %s" % ("On" if hand_sign else "Off")
+	buttons.room_light.text = "Match the room's light: %s" % ("On" if room_light else "Off")
 	buttons.clips.text = "My clips and photos"
 	buttons.reset.text = "Reset size and position"
 

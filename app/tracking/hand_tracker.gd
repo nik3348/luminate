@@ -20,6 +20,13 @@ class Hand:
 	var knuckle: Vector2
 	## MediaPipe's 21 joints. +X is the character's left, +Y up, +Z to the camera.
 	var joints: PackedVector3Array
+	## How much of the picture's width a metre covers at the hand, or 0 if unknown. The
+	## nearer the hand, the more.
+	var metre := 0.0
+	## How many metres it is in front of the shoulders, and how far to believe that, from 0
+	## to 1. Set by AvatarView, which knows how far away the user is.
+	var ahead := 0.0
+	var trust := 0.0
 
 var _task := MediaPipeHandLandmarker.new()
 var interval_ms := MIN_INTERVAL_MS
@@ -61,5 +68,22 @@ func _detect(input: MediaPipeImage, ms: int) -> Variant:
 		hand.knuckle = BodyTracker.in_widths(result.hand_landmarks[i].landmarks[9], _aspect)
 		for landmark in result.hand_world_landmarks[i].landmarks:
 			hand.joints.append(BodyTracker._point(landmark))
+		hand.metre = _scale(result.hand_landmarks[i].landmarks, hand.joints)
 		hands.append(hand)
 	return hands
+
+
+## Compares the spread of the joints on the picture with their real spread, as seen from the
+## front. All of them together are steadier than any one bone.
+func _scale(on_image: Array, joints: PackedVector3Array) -> float:
+	var middle := Vector2.ZERO
+	var real_middle := Vector2.ZERO
+	for i in joints.size():
+		middle += BodyTracker.in_widths(on_image[i], _aspect) / joints.size()
+		real_middle += Vector2(joints[i].x, joints[i].y) / joints.size()
+	var spread := 0.0
+	var real := 0.0
+	for i in joints.size():
+		spread += BodyTracker.in_widths(on_image[i], _aspect).distance_squared_to(middle)
+		real += Vector2(joints[i].x, joints[i].y).distance_squared_to(real_middle)
+	return sqrt(spread / maxf(real, 1e-6))

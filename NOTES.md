@@ -250,6 +250,12 @@ Characters (add, switch, remove, unusable files):
   forearm.
 - Measured on the phone with a stock photo of a person fed to all three trackers:
   app about 54 fps, face 27, body 14 and hands 9-10 times a second.
+- Hands come closer: the body model hardly sees that, and the character used to be drawn through
+  a 25 degree lens, which flattens it anyway. Now `HandTracker.Hand.metre` gives the distance
+  from the hand's size, about a fifth wrong on photos, so it fades out for users 90 to 150 cm
+  away. And the character is seen from the user's own distance, 45 cm at least, with the lens
+  centred on the camera picture. A hand 30 cm nearer grows 1.7 times, like the user's (1.8);
+  before, not at all. Arms that are too short come as close as they can over the user's hand.
 - `leg_pose.gd` turns the hips, thighs, shins and feet in the same way. With both
   ankles in view, the character is also made as tall as the user (eyes to ankles)
   so that its feet land on theirs; otherwise its size comes from the face. The
@@ -266,6 +272,7 @@ Characters (add, switch, remove, unusable files):
   59-60 fps, face 24-30, body 15 and hands 10 times a second.
 
 ## Not done or not checked yet
+- Hands that come closer, by a real person: how steady their distance is.
 - Shrugging by a real person: whether nodding or leaning forwards sets it off.
 - Eye direction on the phone, and with a VRM 1.0 character that has eye bones.
 - Speech and Flip in a real recording, the Android side of photos and of the clips page,

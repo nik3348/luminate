@@ -76,10 +76,11 @@ func _size(path: String) -> void:
 		view.follow(face, Rect2(Vector2.ZERO, view.size))
 		await get_tree().process_frame
 	var bones := view.skeleton
-	var at := func(bone: String) -> Vector2:
-		return view._camera.unproject_position(bones.global_transform * bones.get_bone_global_pose(bones.find_bone(bone)).origin)
+	# At the distance of the eyes: feet are further away, and so look smaller.
+	var foot := bones.get_bone_global_pose(bones.find_bone("LeftFoot")).origin
+	foot.z = (bones.get_bone_global_pose(view._head).origin + view._turn * view._eyes).z
 	var centimetre := view.size.y / (200.0 * tan(deg_to_rad(FaceTracker.FOV) / 2.0)) # In pixels.
-	var tall: float = (at.call("LeftFoot").y - view.size.y * 0.3) / centimetre
+	var tall: float = (view._camera.unproject_position(bones.global_transform * foot).y - view.size.y * 0.3) / centimetre
 	var gap := view._eye_gap / view._height * tall
 	print("%s is drawn %.0f cm from eyes to ankles, eyes %.1f cm apart" % [path.get_file(), tall, gap])
 	check("%s is drawn at a person's size, %.0f cm, eyes %.1f cm" % [path.get_file(), tall, gap],

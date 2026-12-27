@@ -3,7 +3,18 @@ extends SubViewportContainer
 ## Draws the VRM character on a transparent layer above the camera, with its
 ## eyes over the user's eyes and its head turned the same way.
 
-const FOV := 25.0
+## The character is seen from as far away as the user is, or things that come closer would
+## not grow like the user's. But not from closer than this, in centimetres: like a selfie at
+## arm's length, that would make its nose large and its ears small.
+const CLOSEST := 45.0
+## Shoulders are further away than the eyes, in centimetres.
+const SHOULDERS_BEHIND := 5.0
+## A hand's distance follows from its size, to about a fifth. That is good enough up to the
+## first distance of the user, and useless from the second.
+const HANDS_SURE := 90.0
+const HANDS_UNSURE := 150.0
+## How long the user's distance still counts when a hand covers their face.
+const DISTANCE_HOLD := 2.0
 ## Real-world centimetres that the gap between the character's eyes covers.
 ## Human eyes are about 6.3 cm apart; more makes the character's head larger.
 const EYE_GAP_CM := 8.0
@@ -52,6 +63,7 @@ var _goal_fit := 0.0
 var _fit := 0.0
 var _fit_weight := 0.0
 var _image_rect := Rect2()
+var _view_height := 1.0 # What the screen shows from top to bottom, at a distance of 1.
 var _height := 1.4 # From the eyes to the ankles.
 # Where the head should be, and the smoothed value now shown.
 var _goal_screen := Vector2(0.5, 0.45)
@@ -80,7 +92,7 @@ func _ready() -> void:
 	world.environment.ambient_light_color = Color.WHITE
 	world.environment.ambient_light_energy = 0.6
 	_viewport.add_child(world)
-	_camera.fov = FOV
+	_camera.projection = Camera3D.PROJECTION_FRUSTUM
 	_camera.near = 0.05
 	_viewport.add_child(_camera)
 
@@ -145,8 +157,19 @@ func follow_body(body: BodyTracker.Body, image_rect: Rect2) -> void:
 
 ## Follows the tracked hands, an array of HandTracker.Hand.
 func follow_hands(hands: Array) -> void:
-	if body_pose:
-		body_pose.follow_hands(hands)
+	if body_pose == null:
+		return
+	for hand: HandTracker.Hand in hands:
+		if hand.metre > 0.0 and _face_age < DISTANCE_HOLD and _image_rect.has_area():
+			var away := 100.0 * _image_rect.size.y / _image_rect.size.x / (2.0 * _half_view() * hand.metre)
+			hand.ahead = (_distance + SHOULDERS_BEHIND - away) / 100.0
+			hand.trust = 1.0 - smoothstep(HANDS_SURE, HANDS_UNSURE, _distance)
+	body_pose.follow_hands(hands)
+
+
+## Half the height of what the phone's camera sees, at a distance of 1.
+static func _half_view() -> float:
+	return tan(deg_to_rad(FaceTracker.FOV) / 2.0)
 
 
 ## Moves the character by a distance in this view's own pixels.
@@ -199,9 +222,19 @@ func _place() -> void:
 	var whole := smoothstep(0.0, 1.0, _fit_weight)
 	var world_span := lerpf(_span * maxf(_eye_gap / EYE_GAP_CM, _height / HEIGHT_CM), _fit, whole) / size_factor
 	var eyes := skeleton.global_transform * (skeleton.get_bone_global_pose(_head).origin + _turn * _eyes)
-	var place := Vector2((_screen.x - 0.5) * size.x / size.y, _screen.y - 0.5) + _keep_inside(nudge.lerp(nudge_whole, whole)) / _span
+	# From the middle of the picture, where the phone's camera points, not of the screen.
+	var middle := picture.get_center()
+	var place := Vector2((_screen.x - middle.x) * size.x / size.y, _screen.y - middle.y) + _keep_inside(nudge.lerp(nudge_whole, whole)) / _span
 	var offset := Vector2(place.x, -place.y) * world_span
-	_camera.position = eyes + Vector3(-offset.x, -offset.y, world_span / (2.0 * tan(deg_to_rad(FOV) / 2.0)))
+	var away := _span * maxf(picture.size.y, 0.1) / (2.0 * _half_view()) # The user, in centimetres.
+	# Without the user's own size setting, which only zooms.
+	var centimetre := world_span * size_factor / _span
+	var distance := maxf(away, CLOSEST) * centimetre
+	body_pose.metre = centimetre * 100.0
+	_view_height = world_span / distance
+	_camera.size = _view_height * _camera.near
+	_camera.frustum_offset = Vector2((0.5 - middle.x) * size.x / size.y, middle.y - 0.5) * _camera.size
+	_camera.position = eyes + Vector3(-offset.x, -offset.y, distance)
 
 
 ## The point of the skeleton's space that is drawn at `spot`, in widths of the camera
@@ -212,7 +245,8 @@ func _point_at(spot: Vector2, depth: float) -> Vector3:
 	moved *= smoothstep(HANDS_STAY, HANDS_GO, moved.length())
 	var pixels := _image_rect.position + spot * _image_rect.size.x + moved / _span * size.y
 	var from := skeleton.global_transform.affine_inverse() * _camera.position
-	var ray := Vector3((pixels.x - size.x / 2.0) / size.y, 0.5 - pixels.y / size.y, -1.0 / (2.0 * tan(deg_to_rad(FOV) / 2.0)))
+	var middle := picture.get_center() * size
+	var ray := Vector3((pixels.x - middle.x) / size.y, (middle.y - pixels.y) / size.y, -1.0 / _view_height)
 	ray = skeleton.global_transform.basis.inverse() * ray
 	return from + ray * (depth - from.z) / ray.z
 

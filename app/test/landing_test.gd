@@ -56,6 +56,7 @@ func _ready() -> void:
 				shot.fill_rect(Rect2i(Vector2i(wanted * Vector2(shot.get_size()) / view.size) - Vector2i(7, 7), Vector2i(14, 14)), Color.RED)
 			shot.resize(270, 603)
 			sheet.blit_rect(shot, Rect2i(0, 0, 270, 603), Vector2i(column * 270, row * 603))
+		await _nearer(view, name, args[0])
 		_smoothness(view, name)
 		_dragged(view, name)
 		_past_shoulder(view, name)
@@ -149,6 +150,49 @@ func _smoothness(view: AvatarView, name: String) -> void:
 					where = "%s, %s to %s" % [bone, from[0], to[0]]
 			before[bone] = line
 	_expect("%s: arms move without jumps, at most %.0f degrees in a frame (%s)" % [name, rad_to_deg(fastest), where], fastest < deg_to_rad(12))
+
+
+## A hand that comes towards the camera grows, as the user's does. The face stays.
+func _nearer(view: AvatarView, name: String, out: String) -> void:
+	var spot: Array = SPOTS[0]
+	var sizes := []
+	var depths := []
+	var eyes := []
+	var last: Vector2 # Where the left hand should be in the end.
+	var sheet := Image.create(270 * 4, 603, false, Image.FORMAT_RGBA8)
+	for ahead: float in [0.05, 0.15, 0.25, 0.35]:
+		var body := _body(spot, _centimetre())
+		var hands := [_hand(body.left, true, body.metre), _hand(body.right, false, body.metre)]
+		for hand: HandTracker.Hand in hands:
+			hand.metre = body.metre * 69.0 / (74.0 - ahead * 100.0)
+			hand.knuckle = hand.wrist + (hand.knuckle - hand.wrist) * hand.metre / body.metre
+		last = PICTURE.position + hands[0].knuckle * PICTURE.size.x
+		for i in 90:
+			view.follow(_face(), PICTURE)
+			view.follow_body(body, PICTURE)
+			view.follow_hands(hands)
+			view._process(1.0 / 60.0)
+		var at := func(bone: String) -> Vector3: return view.skeleton.get_bone_global_pose(view.skeleton.find_bone(bone)).origin
+		var on_screen := func(point: Vector3) -> Vector2: return view._camera.unproject_position(view.skeleton.global_transform * point)
+		var hand: Vector3 = at.call("LeftHand")
+		sizes.append(on_screen.call(hand + Vector3(0.05, 0, 0)).distance_to(on_screen.call(hand - Vector3(0.05, 0, 0))))
+		depths.append(hand.z - at.call("LeftUpperArm").z)
+		eyes.append(on_screen.call(at.call("Head") + view._turn * view._eyes))
+		for i in 2:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var shot := get_viewport().get_texture().get_image()
+		shot.convert(Image.FORMAT_RGBA8)
+		shot.resize(270, 603)
+		sheet.blit_rect(shot, Rect2i(0, 0, 270, 603), Vector2i(270 * (sizes.size() - 1), 0))
+	sheet.save_png(out.replace(".png", "_nearer_%s.png" % name.get_basename()))
+	var grown: float = sizes[3] / sizes[0]
+	var straight := _is_straight(view.skeleton, "Left")
+	var spot_off: float = view._camera.unproject_position(view.skeleton.global_transform * view.skeleton.get_bone_global_pose(view.skeleton.find_bone("LeftMiddleProximal")).origin).distance_to(last) / _centimetre()
+	_expect("%s: and stays over the user's, %.1f cm off" % [name, spot_off], spot_off < 2.5)
+	_expect("%s: 30 cm nearer, the user's hand grows 1.77 times and the character's %.2f" % [name, grown] + (", arm at full stretch" if straight else ""), (grown > 1.4 or straight) and grown < 2.1)
+	_expect("%s: every step brings it closer, %s" % [name, depths.map(func(d: float) -> float: return snappedf(d, 0.01))], depths[0] < depths[1] and depths[1] < depths[2] and (depths[2] < depths[3] or straight))
+	_expect("%s: the face stays where it is" % name, eyes[0].distance_to(eyes[3]) < 1.0)
 
 
 ## Pixels in a centimetre at the person.

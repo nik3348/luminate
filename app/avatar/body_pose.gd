@@ -5,6 +5,8 @@ extends RefCounted
 ## relaxes.
 
 const ARM_SPEED := 14.0
+## For how far a hand is in front, which trembles more than its place on the picture.
+const DEPTH_SPEED := 9.0
 ## A hand catches up faster the further it is from where it should be, in picture
 ## widths: calm when still, quick when it moves.
 const CATCH_UP_SPEED := 34.0
@@ -35,8 +37,13 @@ const UPPER_ARM := 0.28
 const FOREARM := 0.25
 ## How far in front of the shoulder the hand of such an arm is, if it can be.
 const AHEAD := 0.2
-## How much of its depth an arm that is too short keeps, if that is a lot.
+## Hands are kept at least this far in front of the shoulder when their size decides,
+## because it can be a fifth wrong, and they must not end up in the body.
+const NEAREST := 0.08
+## How much of its depth an arm that is too short keeps, if only the body model gave it.
 const DEPTH_KEPT := 0.7
+## And what it keeps in any case, in arm lengths.
+const LEAST_DEPTH := 0.4
 const MAX_WRIST_BEND := deg_to_rad(75)
 const MAX_TURN := deg_to_rad(45)
 const MAX_LEAN := deg_to_rad(25)
@@ -94,12 +101,21 @@ class Limb:
 	var knuckle: Vector2
 	var to_knuckle: Vector3 # From the wrist, at rest.
 	var palm: Vector3 # The same, as last posed.
+	# How far the hand is in front of the shoulder in metres, going by its size, and how far
+	# to believe that: as last found, and smoothed.
+	var goal_ahead := 0.0
+	var goal_trust := 0.0
+	var ahead := 0.0
+	var trust := 0.0
+	var short_of := 0.0 # The depth it cannot reach.
 	var roll := 0.0 # Of the hand around the forearm.
 	var hand: HandPose
 
 ## Gives the point of the character's world that is drawn at a place on the picture,
 ## in widths of it, at a depth. Set by AvatarView; without it, arms copy angles only.
 var point_at := Callable()
+## How long the user's metre is in the character's world. Set by AvatarView too.
+var metre := 1.0
 
 var _skeleton: Skeleton3D
 var legs: LegPose
@@ -285,6 +301,8 @@ func follow_hands(hands: Array) -> void:
 			pair[1].hand.follow(pair[2])
 			pair[1].hand_age = 0.0
 			pair[1].found_wrist = pair[2].wrist
+			pair[1].goal_ahead = clampf(pair[2].ahead, NEAREST, UPPER_ARM + FOREARM)
+			pair[1].goal_trust = pair[2].trust
 			pair[1].found_knuckle = pair[2].knuckle
 			pair[1].found_from = _wrist_at(pair[1], pair[2].ms)
 			_carry(pair[1])
@@ -328,6 +346,8 @@ func update(delta: float, before_arms := Callable()) -> void:
 		var catch_up := 1.0 - exp(-lerpf(ARM_SPEED, CATCH_UP_SPEED, smoothstep(CATCH_UP_FROM, CATCH_UP_TO, off)) * delta)
 		limb.spot = limb.spot.lerp(limb.goal_spot, catch_up if limb.weight_lower > 0.0 else 1.0)
 		limb.knuckle = limb.knuckle.lerp(limb.goal_knuckle, catch_up if limb.weight_lower > 0.0 else 1.0)
+		limb.ahead = lerpf(limb.ahead, limb.goal_ahead, 1.0 - exp(-DEPTH_SPEED * delta) if limb.trust > 0.0 else 1.0)
+		limb.trust = lerpf(limb.trust, limb.goal_trust, blend)
 		var directions: Array[Vector3] = [limb.upper, limb.lower]
 		if point_at and limb.weight_lower > 0.0:
 			directions = _land(limb)
@@ -362,15 +382,18 @@ func _land(limb: Limb) -> Array[Vector3]:
 	var a := rest_elbow.distance_to(_skeleton.get_bone_global_rest(limb.upper_bone).origin)
 	var b := rest_elbow.distance_to(_skeleton.get_bone_global_rest(limb.hand_bone).origin)
 	var copied := limb.upper * a + limb.lower * b
+	# The size of the hand tells its distance better than the body model's guess.
+	var trust := limb.trust * limb.hand.weight
+	copied.z = lerpf(copied.z, limb.ahead * metre, trust)
 	# The knuckles count once the hand is followed; until then the wrist does.
 	var palm := limb.palm * limb.hand.weight
 	var spot := limb.spot.lerp(limb.knuckle, limb.hand.weight)
-	var to: Vector3 = point_at.call(spot, shoulder.z + copied.z + palm.z) - palm - shoulder
 	var longest := (a + b) * 0.999
-	# Out of reach, an arm gives up part of its depth to get closer, but not all of
-	# it: that would push a hand on the belly into the body.
-	var kept := maxf(copied.z * DEPTH_KEPT, minf(copied.z, longest * 0.4))
-	var flat := Vector2(to.x, to.y).limit_length(sqrt(longest * longest - kept * kept))
+	# Averaged, because an arm near its limit gives up a lot of depth for a small step aside.
+	limb.short_of = lerpf(limb.short_of, copied.z - _reachable(shoulder + palm, spot, copied.z, longest, DEPTH_KEPT * (1.0 - trust)), 0.25)
+	copied.z -= limb.short_of
+	var to: Vector3 = point_at.call(spot, shoulder.z + copied.z + palm.z) - palm - shoulder
+	var flat := Vector2(to.x, to.y).limit_length(sqrt(maxf(longest * longest - copied.z * copied.z, 0.0)))
 	var ahead := sqrt(longest * longest - flat.length_squared())
 	# Close to the shoulder, the hand goes further to the front instead of folding.
 	var shortest := maxf((a + b) * 0.4, absf(a - b) * 1.1)
@@ -384,6 +407,29 @@ func _land(limb: Limb) -> Array[Vector3]:
 	var side := (limb.upper * a).slide(copied.normalized()).slide(to.normalized()) + Vector3(0.5 * limb.side, -1, -0.3).slide(to.normalized()) * a * 0.1
 	var elbow := to.normalized() * along + side.normalized() * aside
 	return [toward(limb.upper, elbow.normalized(), limb.weight_lower), toward(limb.lower, (to - elbow).normalized(), limb.weight_lower)]
+
+
+## The most depth, up to `depth`, at which an arm of this length gets to its place on the
+## picture. An arm that is too short gives up some, but not all: that would push a hand on
+## the belly into the body.
+func _reachable(from: Vector3, spot: Vector2, depth: float, longest: float, kept: float) -> float:
+	var least := maxf(depth * kept, minf(depth, longest * LEAST_DEPTH))
+	var near: Vector3 = point_at.call(spot, from.z + depth) - from
+	if near.length() <= longest or depth <= least:
+		return depth
+	var far: Vector3 = point_at.call(spot, from.z + least) - from
+	# Everything in between is on the line of sight from the one to the other. Its nearest
+	# point is the best there is if the arm reaches none of them.
+	var line := near - far
+	var low := clampf(-far.dot(line) / line.length_squared(), 0.0, 1.0)
+	var high := 1.0
+	for i in 8:
+		var middle := (low + high) / 2.0
+		if far.lerp(near, middle).length() <= longest:
+			low = middle
+		else:
+			high = middle
+	return lerpf(least, depth, low)
 
 
 func _pose(limb: Limb, upper_arm: Vector3, forearm: Vector3) -> void:

@@ -1,0 +1,13 @@
+.godot/
+build/
+# Your own character stays out of Git.
+/app/avatar/avatar.*
+# Fetched by fetch_deps.sh
+/app/addons/GDMP/
+/app/tracking/*.task
+# Built or installed by build.sh
+/app/addons/lumi_recorder/lumi_recorder.aar*
+/app/android/
+# Personal notes and working plans.
+*.local.md
+/docs/superpowers/

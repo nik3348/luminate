@@ -1,0 +1,260 @@
+class_name CameraView
+extends Control
+## Live camera preview through Godot's CameraServer. Handles permission, format
+## choice, rotation and mirroring. All Android-specific camera code lives here.
+
+signal status_changed(text: String)
+## Emitted when a new camera image is on screen.
+signal frame_shown
+
+const TALL := Vector2i(1280, 720)
+## The shape of the whole sensor. Tall pictures are cut from it, at the sides.
+const WIDE := Vector2i(1280, 960)
+## Longest side of the images handed to face tracking.
+const SMALL_SIDE := 640.0
+## Seconds without a new picture after which the camera is opened again. Android can
+## restart its camera service, and says nothing about it.
+const STALL := 3.0
+## Longest that leaving the app waits for a camera that is being opened.
+const PATIENCE_MS := 1500
+## Seconds after which a camera that is being opened is reported as stuck.
+const STUCK := 10.0
+
+## The camera whose image is on screen.
+var feed: CameraFeed
+var fps := 0.0
+## Whether to show the whole sensor. Takes effect at the next start().
+var wide := false
+## Height at the bottom to keep clear of the picture, if there is room.
+var bottom_space := 0.0
+var _wanted: CameraFeed
+var _open: CameraFeed # Open, or being opened by the worker.
+var _open_wide := false
+var _worker: Thread
+static var _stuck: Array[Thread] = []
+var _paused := false
+var _silent := 0.0
+var _reopen := false
+var _failed := false
+var _preview := ColorRect.new()
+var _small := SubViewport.new()
+var _small_rect := ColorRect.new()
+var _frames := 0
+var _elapsed := 0.0
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+	_preview.material = ShaderMaterial.new()
+	_preview.material.shader = preload("res://camera/camera.gdshader")
+	_preview.mouse_filter = MOUSE_FILTER_IGNORE
+	_preview.hide()
+	add_child(_preview)
+	# A small copy of the preview, drawn on request and read back for tracking.
+	_small.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_small.disable_3d = true
+	_small_rect.material = _preview.material
+	_small.add_child(_small_rect)
+	add_child(_small)
+
+
+## Where the camera image is, in this control's coordinates.
+func image_rect() -> Rect2:
+	return _preview.get_rect()
+
+
+func has_picture() -> bool:
+	return _preview.visible and image_rect().has_area()
+
+
+## Returns the current image as shown: upright, and mirrored if the preview is.
+func capture() -> Image:
+	_small.size = Vector2i(_preview.size * SMALL_SIDE / maxf(_preview.size.x, _preview.size.y))
+	_small_rect.size = _small.size
+	_small.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await RenderingServer.frame_post_draw
+	return await ImageReader.read(_small)
+
+
+## Switches to a camera without blocking. `FEED_BACK` picks the rear camera.
+func start(position_wanted := CameraFeed.FEED_FRONT) -> void:
+	if not Permissions.has("CAMERA"):
+		status_changed.emit("Waiting for camera permission...")
+	if not await Permissions.ask(get_tree(), "CAMERA"):
+		status_changed.emit("Camera permission denied. Allow it in Settings > Apps > Lumi.")
+		return
+	CameraServer.monitoring_feeds = true
+	for f in CameraServer.feeds():
+		if f.get_position() == position_wanted:
+			if _pick_format(f.formats) < 0:
+				status_changed.emit("Camera offers no YUV format.")
+				return
+			_wanted = f
+			status_changed.emit("")
+			_switch()
+			return
+	status_changed.emit("No matching camera found.")
+
+
+## Moves from the open camera to the wanted one. Android takes about half a
+## second for this, so it runs on a thread. The last picture stays until the new
+## camera sends one.
+func _switch() -> void:
+	if _worker or _paused or (_wanted == _open and wide == _open_wide and not _reopen):
+		return
+	_reopen = false
+	_silent = 0.0
+	var old := _open
+	_open = _wanted
+	_open_wide = wide
+	if old:
+		old.frame_changed.disconnect(_on_frame)
+	_open.frame_changed.connect(_on_frame)
+	_worker = Thread.new()
+	_worker.start(_swap.bind(old, _open, _pick_format(_open.formats)))
+
+
+## Runs on the thread. Returns whether the new camera opened.
+static func _swap(old: CameraFeed, new: CameraFeed, format: int) -> bool:
+	if old:
+		old.feed_is_active = false
+	if not new.feed_is_active: # An open camera refuses a new format.
+		new.set_format(format, {})
+	new.feed_is_active = true
+	return new.feed_is_active
+
+
+## Waits for the switch, if one is running, and starts the next if needed.
+func _finish_switch() -> void:
+	if _worker == null:
+		return
+	var ok: bool = _worker.wait_to_finish()
+	_worker = null
+	_silent = 0.0 # Opening can be slow. Count from here to the first picture.
+	if not ok:
+		_open.frame_changed.disconnect(_on_frame)
+		var gave_up := _wanted == _open
+		_open = null
+		feed = null
+		_preview.hide()
+		if gave_up: # _process tries again after a while.
+			if not _failed:
+				status_changed.emit("Could not open the camera. Trying again...")
+			_failed = true
+			return
+	_switch()
+
+
+func _notification(what: int) -> void:
+	if not OS.has_feature("mobile"):
+		return
+	# Godot itself closes the camera when the app is left and reopens it on
+	# return. These events come just before the one and just after the other, and
+	# a switch must not run in between.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_pause()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_resume()
+
+
+func _pause() -> void:
+	_paused = true
+	if _worker_ends():
+		_finish_switch() # If not, _process does that whenever it ends.
+
+
+func _resume() -> void:
+	_paused = false
+	_silent = 0.0
+	if _wanted:
+		_switch()
+
+
+func _exit_tree() -> void:
+	if _worker and _worker_ends():
+		_worker.wait_to_finish()
+	elif _worker:
+		_stuck.append(_worker) # A running thread must not be freed.
+	_worker = null
+
+
+## Waits a moment for the switch. Android can leave it waiting for ever, for example
+## when its camera service has restarted, and the app must not freeze with it.
+func _worker_ends() -> bool:
+	var until := Time.get_ticks_msec() + PATIENCE_MS
+	while _worker and _worker.is_alive():
+		if Time.get_ticks_msec() > until:
+			return false
+		OS.delay_msec(5)
+	return true
+
+
+## Puts a camera's images on screen.
+func show_feed(f: CameraFeed) -> void:
+	feed = f
+	var mat: ShaderMaterial = _preview.material
+	mat.set_shader_parameter("mirror", f.get_position() == CameraFeed.FEED_FRONT)
+	for plane in [["y_tex", CameraServer.FEED_Y_IMAGE], ["cbcr_tex", CameraServer.FEED_CBCR_IMAGE]]:
+		var tex := CameraTexture.new()
+		tex.camera_feed_id = f.get_id()
+		tex.which_feed = plane[1]
+		mat.set_shader_parameter(plane[0], tex)
+
+
+## The format closest to the wanted size, of the wanted shape if there is one.
+func _pick_format(formats: Array) -> int:
+	var target := WIDE if wide else TALL
+	var best := -1
+	var best_diff := INF
+	for i in formats.size():
+		if formats[i].format != "YUV_420_888":
+			continue
+		var diff := absf(formats[i].width * formats[i].height - target.x * target.y)
+		if absf(float(formats[i].width) / formats[i].height - float(target.x) / target.y) > 0.02:
+			diff += 1e9
+		if diff < best_diff:
+			best = i
+			best_diff = diff
+	return best
+
+
+func _on_frame() -> void:
+	_silent = 0.0
+	if _failed:
+		_failed = false
+		status_changed.emit("")
+	if feed != _open:
+		show_feed(_open)
+	_frames += 1
+	var mat: ShaderMaterial = _preview.material
+	var tex: CameraTexture = mat.get_shader_parameter("y_tex")
+	var image := Vector2(tex.get_width(), tex.get_height())
+	if image.x <= 0 or image.y <= 0:
+		return
+	var angle := feed.feed_transform.get_rotation()
+	mat.set_shader_parameter("angle", angle)
+	if absf(sin(angle)) > 0.5:
+		image = Vector2(image.y, image.x)
+	_preview.size = image * minf(size.x / image.x, size.y / image.y)
+	var free := size - _preview.size
+	_preview.position = Vector2(free.x / 2.0, clampf(free.y - bottom_space, 0.0, free.y / 2.0)).round()
+	_preview.show()
+	frame_shown.emit()
+
+
+func _process(delta: float) -> void:
+	if _worker and not _worker.is_alive():
+		_finish_switch()
+	_silent += minf(delta, 0.25) # The first frame after a pause can be very long.
+	if _worker and _silent > STUCK and not _failed and not _paused:
+		_failed = true
+		status_changed.emit("The camera does not answer. If this stays, close Lumi and open it again.")
+	if _silent > STALL and _wanted and _worker == null and not _paused:
+		_reopen = true
+		_switch()
+	_elapsed += delta
+	if _elapsed >= 1.0:
+		fps = _frames / _elapsed
+		_frames = 0
+		_elapsed = 0.0

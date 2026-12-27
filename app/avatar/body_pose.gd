@@ -1,0 +1,455 @@
+class_name BodyPose
+extends RefCounted
+## Turns a character's body and arms like the user's; LegPose does the legs. It copies angles, not
+## positions, because their proportions differ. What the camera cannot see
+## relaxes.
+
+const ARM_SPEED := 14.0
+## A hand catches up faster the further it is from where it should be, in picture
+## widths: calm when still, quick when it moves.
+const CATCH_UP_SPEED := 34.0
+const CATCH_UP_FROM := 0.08
+const CATCH_UP_TO := 0.25
+## Smaller movements of the body model's wrist than this are only its shaking.
+const SHAKING := 0.015
+## Further than a wrist can move between two results: the model took something else.
+const JUMP := 0.3
+## How far a wrist moves between two results when it is in a hurry.
+const HURRY := 0.03
+const TORSO_SPEED := 8.0
+## How fast an arm changes between following and hanging relaxed.
+const RELAX_SPEED := 6.0
+## Certainty at which a part starts and stops being followed.
+const START := 0.65
+const STOP := 0.4
+## Furthest from a wrist, in picture widths, that a hand can belong to it.
+const HAND_REACH := 0.25
+## What it costs, in picture widths, when a hand looks like the other one.
+const WRONG_SIDE := 0.2
+## And what a hand gains for being where this arm's hand was last found.
+const SAME_HAND := 0.05
+## How long an arm that is lost keeps its pose. Tracking misses arms now and then.
+const ARM_HOLD := 0.5
+## A person's upper arm and forearm in metres, for arms whose elbow is out of view.
+const UPPER_ARM := 0.28
+const FOREARM := 0.25
+## How far in front of the shoulder the hand of such an arm is, if it can be.
+const AHEAD := 0.2
+## How much of its depth an arm that is too short keeps, if that is a lot.
+const DEPTH_KEPT := 0.7
+const MAX_WRIST_BEND := deg_to_rad(75)
+const MAX_TURN := deg_to_rad(45)
+const MAX_LEAN := deg_to_rad(25)
+## The body model's depth is rough, so small bends of the back are ignored.
+const BEND_IGNORED := deg_to_rad(10)
+## How far a relaxed arm hangs down from horizontal.
+const HANG := deg_to_rad(70)
+
+class Limb:
+	var upper_bone := -1
+	var lower_bone := -1
+	var hand_bone := -1
+	var side := 1.0 # 1 for left, -1 for right.
+	var upper: Vector3
+	var lower: Vector3
+	var goal_upper: Vector3
+	var goal_lower: Vector3
+	var follow_upper := false
+	var follow_lower := false
+	var weight_upper := 0.0
+	var weight_lower := 0.0
+	# On the picture, in widths of it.
+	var wrist: Vector2 # Where the body model puts it.
+	var found: Vector2 # Where the hand model last found it, moved along with `wrist`.
+	# As the hand model said it, and where the body model put the wrist on that picture.
+	var found_wrist: Vector2
+	var found_knuckle: Vector2
+	var found_from: Vector2
+	var trail: Array[Vector3] = [] # The latest wrists of the body model, with their times.
+	var hurries := false
+	var shoulder: Vector2
+	var metre := 0.0
+	# What the tracker is certain of.
+	var saw_upper := false
+	var saw_lower := false
+	var saw_shoulder := false
+	var saw_wrist := false
+	# Whether each part's direction is known, and for how long it has not been.
+	var knows_upper := false
+	var knows_lower := false
+	var upper_age := INF
+	var lower_age := INF
+	# Seconds since a hand was last found for it.
+	var hand_age := INF
+	# Where the wrist and the middle knuckle should be drawn, in widths of the
+	# picture, and the smoothed values in use.
+	var goal_spot: Vector2
+	var goal_knuckle: Vector2
+	var spot: Vector2
+	var knuckle: Vector2
+	var to_knuckle: Vector3 # From the wrist, at rest.
+	var palm: Vector3 # The same, as last posed.
+	var roll := 0.0 # Of the hand around the forearm.
+	var hand: HandPose
+
+## Gives the point of the character's world that is drawn at a place on the picture,
+## in widths of it, at a depth. Set by AvatarView; without it, arms copy angles only.
+var point_at := Callable()
+
+var _skeleton: Skeleton3D
+var legs: LegPose
+var _torso_bones: Array[int] = []
+var _limbs: Array[Limb] = []
+var _follow_torso := false
+var _goal_torso := Quaternion.IDENTITY
+var _torso := Quaternion.IDENTITY
+
+
+func _init(skeleton: Skeleton3D) -> void:
+	_skeleton = skeleton
+	legs = LegPose.new(skeleton)
+	for name in ["Spine", "Chest", "UpperChest"]:
+		if skeleton.find_bone(name) >= 0:
+			_torso_bones.append(skeleton.find_bone(name))
+	for side in ["Left", "Right"]:
+		var limb := Limb.new()
+		limb.side = 1.0 if side == "Left" else -1.0
+		limb.upper_bone = skeleton.find_bone(side + "UpperArm")
+		limb.lower_bone = skeleton.find_bone(side + "LowerArm")
+		limb.hand_bone = skeleton.find_bone(side + "Hand")
+		if limb.upper_bone < 0 or limb.lower_bone < 0 or limb.hand_bone < 0:
+			continue
+		limb.hand = HandPose.new(skeleton, side)
+		var middle := skeleton.find_bone(side + "MiddleProximal")
+		if middle >= 0:
+			limb.to_knuckle = skeleton.get_bone_global_rest(middle).origin - skeleton.get_bone_global_rest(limb.hand_bone).origin
+		limb.upper = _hanging(limb)
+		limb.lower = limb.upper
+		limb.goal_upper = limb.upper
+		limb.goal_lower = limb.upper
+		_limbs.append(limb)
+	update(0.0)
+
+
+## Takes a new result from the tracker. Null means no body was found.
+func follow(body: BodyTracker.Body) -> void:
+	legs.follow(body)
+	_follow_torso = body != null and follows(_follow_torso, body.shoulders_seen)
+	if _follow_torso:
+		var whole := legs.is_whole()
+		_goal_torso = facing(body.shoulders, LegPose.MAX_TURN if whole else MAX_TURN, MAX_LEAN)
+		if whole: # Only then are the hips, and so the back, really in view.
+			var bend := atan2(body.spine.z, body.spine.y)
+			bend = signf(bend) * maxf(absf(bend) - BEND_IGNORED, 0.0)
+			_goal_torso = Quaternion(Vector3.RIGHT, clampf(bend, deg_to_rad(-15), deg_to_rad(70))) * _goal_torso
+	for limb in _limbs:
+		var arm: BodyTracker.Arm = null
+		if body:
+			arm = body.left if limb.side > 0.0 else body.right
+		limb.saw_upper = arm != null and follows(limb.saw_upper, arm.upper_seen)
+		limb.saw_lower = limb.saw_upper and follows(limb.saw_lower, arm.lower_seen)
+		limb.saw_shoulder = arm != null and follows(limb.saw_shoulder, arm.shoulder_seen)
+		limb.saw_wrist = arm != null and follows(limb.saw_wrist, arm.wrist_seen)
+		if arm:
+			limb.shoulder = arm.shoulder
+			limb.wrist = arm.wrist
+			limb.metre = body.metre
+		limb.knows_upper = false
+		limb.knows_lower = false
+		var has_hand := limb.hand_age < HandPose.HOLD
+		_trace(limb, body.ms if body else 0)
+		if has_hand:
+			_carry(limb)
+		if limb.saw_lower and not (has_hand and limb.saw_shoulder and _is_elsewhere(limb)):
+			limb.goal_upper = arm.upper
+			limb.goal_lower = arm.lower
+			limb.knows_upper = true
+			limb.knows_lower = true
+		elif limb.saw_shoulder and has_hand:
+			_reach_for(limb, limb.found)
+		elif limb.saw_shoulder and limb.saw_wrist:
+			_reach_for(limb, arm.wrist)
+		elif limb.saw_upper:
+			limb.goal_upper = arm.upper
+			limb.knows_upper = true
+		if limb.knows_lower and not has_hand: # The hand model is more exact.
+			limb.goal_spot = limb.wrist
+			limb.goal_knuckle = limb.wrist
+
+
+## Points an arm at a wrist on the picture, without knowing where the elbow is.
+func _reach_for(limb: Limb, wrist: Vector2) -> void:
+	var directions := reach(limb.shoulder, wrist, limb.metre, limb.side)
+	limb.goal_upper = directions[0]
+	limb.goal_lower = directions[1]
+	limb.knows_upper = true
+	limb.knows_lower = true
+
+
+## Remembers where the body model saw a wrist lately.
+func _trace(limb: Limb, ms: int) -> void:
+	limb.hurries = false
+	if not limb.saw_wrist:
+		limb.trail.clear()
+		return
+	if limb.trail:
+		var step := limb.wrist.distance_to(Vector2(limb.trail[-1].x, limb.trail[-1].y))
+		limb.hurries = step > HURRY
+		if step > JUMP: # What was found before cannot be compared with this.
+			limb.trail.clear()
+			limb.found_wrist = limb.found
+			limb.found_knuckle = limb.goal_knuckle
+			limb.found_from = limb.wrist
+	limb.trail.append(Vector3(limb.wrist.x, limb.wrist.y, ms))
+	if limb.trail.size() > 8:
+		limb.trail.pop_front()
+
+
+## Where the body model saw the wrist on the picture of that time.
+static func _wrist_at(limb: Limb, ms: int) -> Vector2:
+	if limb.trail.is_empty():
+		return limb.wrist
+	var later := limb.trail[-1]
+	for i in range(limb.trail.size() - 1, -1, -1):
+		var point := limb.trail[i]
+		if point.z <= ms:
+			var part := inverse_lerp(point.z, later.z, ms) if later.z > point.z else 0.0
+			return Vector2(point.x, point.y).lerp(Vector2(later.x, later.y), clampf(part, 0.0, 1.0))
+		later = point
+	return Vector2(later.x, later.y)
+
+
+## Moves a hand along with the body model's wrist since the picture it was found on. The
+## hand model is more exact, but slower, and it loses a hand that is blurred by moving.
+func _carry(limb: Limb) -> void:
+	var moved := Vector2.ZERO
+	if limb.trail and limb.found_wrist.distance_to(limb.found_from) < HAND_REACH:
+		moved = limb.wrist - limb.found_from
+		moved *= maxf(0.0, 1.0 - SHAKING / maxf(moved.length(), SHAKING))
+	limb.found = limb.found_wrist + moved
+	limb.goal_spot = limb.found
+	limb.goal_knuckle = limb.found_knuckle + moved
+
+
+## How long to wait between two looks for hands.
+func hand_interval_ms() -> int:
+	return HandTracker.HURRY_MS if _limbs.any(func(limb: Limb) -> bool: return limb.hurries) else HandTracker.MIN_INTERVAL_MS
+
+
+## Whether an arm's hand was found far from where the body model puts its wrist. The
+## body model can be wrong while it sounds certain.
+func _is_elsewhere(limb: Limb) -> bool:
+	return limb.found.distance_to(limb.wrist) >= HAND_REACH
+
+
+## Takes new hands from the tracker and gives each to the nearest wrist. A hand with
+## no wrist near it goes to the arm of its own side, if that can reach it.
+func follow_hands(hands: Array) -> void:
+	var pairs := []
+	for limb in _limbs:
+		for hand: HandTracker.Hand in hands:
+			var distance := limb.wrist.distance_to(hand.wrist)
+			var fits := hand.is_left == (limb.side > 0.0)
+			if (limb.saw_lower or (limb.saw_shoulder and limb.saw_wrist)) and distance < HAND_REACH:
+				# When the hands are close together, their shape decides.
+				var known := limb.hand_age < HandPose.HOLD and limb.found.distance_to(hand.wrist) < 0.1
+				pairs.append([distance + (0.0 if fits else WRONG_SIDE) - (SAME_HAND if known else 0.0), limb, hand])
+			elif limb.saw_shoulder and fits \
+					and limb.shoulder.distance_to(hand.wrist) < (UPPER_ARM + FOREARM) * 1.5 * limb.metre:
+				pairs.append([HAND_REACH, limb, hand]) # After a wrist that is near.
+	pairs.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var taken := []
+	for pair in pairs:
+		if not pair[1] in taken and not pair[2] in taken:
+			pair[1].hand.follow(pair[2])
+			pair[1].hand_age = 0.0
+			pair[1].found_wrist = pair[2].wrist
+			pair[1].found_knuckle = pair[2].knuckle
+			pair[1].found_from = _wrist_at(pair[1], pair[2].ms)
+			_carry(pair[1])
+			if not pair[1].saw_lower or (pair[1].saw_shoulder and _is_elsewhere(pair[1])):
+				_reach_for(pair[1], pair[1].found)
+			taken.append_array([pair[1], pair[2]])
+
+
+## Whether an arm is in view, so that looking for hands makes sense.
+func wants_hands() -> bool:
+	return _limbs.any(func(limb: Limb) -> bool: return limb.saw_lower or limb.saw_shoulder)
+
+
+## `before_arms` is called when the torso is in place, but the arms are not yet.
+func update(delta: float, before_arms := Callable()) -> void:
+	legs.update(delta, self)
+	_torso = _torso.slerp(_goal_torso if _follow_torso else Quaternion.IDENTITY, 1.0 - exp(-TORSO_SPEED * delta))
+	for i in _torso_bones.size():
+		turn_bone(_torso_bones[i], legs.turn.slerp(_torso, (i + 1.0) / _torso_bones.size()))
+	if before_arms:
+		before_arms.call()
+	var blend := 1.0 - exp(-ARM_SPEED * delta)
+	for limb in _limbs:
+		limb.upper_age = 0.0 if limb.knows_upper else limb.upper_age + delta
+		limb.lower_age = 0.0 if limb.knows_lower else limb.lower_age + delta
+		limb.hand_age += delta
+		limb.follow_upper = limb.upper_age < ARM_HOLD
+		limb.follow_lower = limb.lower_age < ARM_HOLD
+		limb.weight_upper = move_toward(limb.weight_upper, float(limb.follow_upper), RELAX_SPEED * delta)
+		limb.weight_lower = move_toward(limb.weight_lower, float(limb.follow_lower), RELAX_SPEED * delta)
+		var hanging := _torso * _hanging(limb)
+		limb.upper = toward(limb.upper, toward(hanging, limb.goal_upper, limb.weight_upper), blend)
+		# A forearm that is out of view continues the line of the upper arm.
+		limb.lower = toward(limb.lower, toward(limb.upper, limb.goal_lower, limb.weight_lower), blend)
+		limb.hand.update(delta, limb.follow_lower)
+		var off := limb.spot.distance_to(limb.goal_spot)
+		var catch_up := 1.0 - exp(-lerpf(ARM_SPEED, CATCH_UP_SPEED, smoothstep(CATCH_UP_FROM, CATCH_UP_TO, off)) * delta)
+		limb.spot = limb.spot.lerp(limb.goal_spot, catch_up if limb.weight_lower > 0.0 else 1.0)
+		limb.knuckle = limb.knuckle.lerp(limb.goal_knuckle, catch_up if limb.weight_lower > 0.0 else 1.0)
+		var directions: Array[Vector3] = [limb.upper, limb.lower]
+		if point_at and limb.weight_lower > 0.0:
+			directions = _land(limb)
+		_pose(limb, directions[0], directions[1])
+
+
+## How many parts of the left and right arm are being followed, for the statistics.
+func describe() -> String:
+	var parts := PackedStringArray()
+	for limb in _limbs:
+		parts.append("%s %d/3" % ["left" if limb.side > 0.0 else "right", int(limb.follow_upper) + int(limb.follow_lower) + int(limb.hand.weight > 0.5)])
+	return ", ".join(parts)
+
+
+## Gives a bone a model-space rotation away from its rest pose, whatever its
+## parents are doing.
+func turn_bone(bone: int, turn: Quaternion) -> void:
+	var wanted := turn * _skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
+	var parent := _skeleton.get_bone_parent(bone)
+	if parent >= 0:
+		wanted = _skeleton.get_bone_global_pose(parent).basis.get_rotation_quaternion().inverse() * wanted
+	_skeleton.set_bone_pose_rotation(bone, wanted)
+
+
+## Bends an arm so that its hand is drawn over the user's hand. Copied angles alone
+## miss it, because characters have other shoulders and arms than people. Keeps
+## the copied depth, and the side to which the elbow points.
+func _land(limb: Limb) -> Array[Vector3]:
+	var shoulder := _skeleton.get_bone_global_pose(limb.upper_bone).origin
+	var rest_elbow := _skeleton.get_bone_global_rest(limb.lower_bone).origin
+	var a := rest_elbow.distance_to(_skeleton.get_bone_global_rest(limb.upper_bone).origin)
+	var b := rest_elbow.distance_to(_skeleton.get_bone_global_rest(limb.hand_bone).origin)
+	var copied := limb.upper * a + limb.lower * b
+	# The knuckles count once the hand is followed; until then the wrist does.
+	var palm := limb.palm * limb.hand.weight
+	var spot := limb.spot.lerp(limb.knuckle, limb.hand.weight)
+	var to: Vector3 = point_at.call(spot, shoulder.z + copied.z + palm.z) - palm - shoulder
+	var longest := (a + b) * 0.999
+	# Out of reach, an arm gives up part of its depth to get closer, but not all of
+	# it: that would push a hand on the belly into the body.
+	var kept := maxf(copied.z * DEPTH_KEPT, minf(copied.z, longest * 0.4))
+	var flat := Vector2(to.x, to.y).limit_length(sqrt(longest * longest - kept * kept))
+	var ahead := sqrt(longest * longest - flat.length_squared())
+	# Close to the shoulder, the hand goes further to the front instead of folding.
+	var shortest := maxf((a + b) * 0.4, absf(a - b) * 1.1)
+	var out := sqrt(maxf(shortest * shortest - flat.length_squared(), 0.0))
+	to = Vector3(flat.x, flat.y, clampf(copied.z, -ahead, ahead))
+	if to.z < out: # Gradually, or a hand behind the shoulder would jump to the front.
+		to.z = lerpf(to.z, out, minf(out / shortest * 2.0, 1.0))
+	var along := (a * a - b * b + to.length_squared()) / (2.0 * to.length())
+	var aside := sqrt(maxf(a * a - along * along, 0.0))
+	# A straight arm shows no side; then the elbow points down, as in reach().
+	var side := (limb.upper * a).slide(copied.normalized()).slide(to.normalized()) + Vector3(0.5 * limb.side, -1, -0.3).slide(to.normalized()) * a * 0.1
+	var elbow := to.normalized() * along + side.normalized() * aside
+	return [toward(limb.upper, elbow.normalized(), limb.weight_lower), toward(limb.lower, (to - elbow).normalized(), limb.weight_lower)]
+
+
+func _pose(limb: Limb, upper_arm: Vector3, forearm: Vector3) -> void:
+	var shoulder := _skeleton.get_bone_global_rest(limb.upper_bone).origin
+	var elbow := _skeleton.get_bone_global_rest(limb.lower_bone).origin
+	var wrist := _skeleton.get_bone_global_rest(limb.hand_bone).origin
+	var upper := _swing(_torso, elbow - shoulder, upper_arm)
+	turn_bone(limb.upper_bone, upper)
+	var lower := _swing(upper, wrist - elbow, forearm)
+	# Until the hand itself is found, its roll is unknown. People mostly show
+	# their palm when they raise a hand, so turn it to the camera. At rest it
+	# faces down.
+	var palm := lower * Vector3.DOWN
+	var facing := Vector3.BACK.slide(forearm)
+	var roll := 0.0
+	if facing.length() > 0.1:
+		roll = palm.signed_angle_to(facing, forearm) * smoothstep(0.25, 0.7, forearm.y) * smoothstep(0.1, 0.4, facing.length())
+	var bend := Quaternion.IDENTITY
+	if limb.hand.weight > 0.0:
+		var seen := limb.hand.turn * lower.inverse()
+		var seen_roll := _roll_of(seen, forearm)
+		var seen_bend := seen * Quaternion(forearm, seen_roll).inverse()
+		if seen_bend.get_angle() > PI:
+			seen_bend = -seen_bend
+		if seen_bend.get_angle() > MAX_WRIST_BEND:
+			seen_bend = Quaternion.IDENTITY.slerp(seen_bend, MAX_WRIST_BEND / seen_bend.get_angle())
+		# Keep turning the same way past half a turn, instead of jumping round.
+		seen_roll = limb.roll + wrapf(seen_roll - limb.roll, -PI, PI)
+		if absf(seen_roll) > PI * 1.15:
+			seen_roll = wrapf(seen_roll, -PI, PI)
+		roll = lerpf(roll, seen_roll, limb.hand.weight)
+		bend = Quaternion.IDENTITY.slerp(seen_bend, limb.hand.weight)
+	limb.roll = roll
+	turn_bone(limb.lower_bone, Quaternion(forearm, roll / 2.0) * lower)
+	var hand := bend * Quaternion(forearm, roll) * lower
+	turn_bone(limb.hand_bone, hand)
+	# _land() uses this for the next frame's forearm, which decides the palm again. Without
+	# the average, a nearly straight arm could shake between two poses.
+	limb.palm = limb.palm.lerp(hand * limb.to_knuckle, 0.5)
+	limb.hand.pose(self, hand)
+
+
+## How far a rotation rolls around `axis`.
+static func _roll_of(turn: Quaternion, axis: Vector3) -> float:
+	return wrapf(2.0 * atan2(Vector3(turn.x, turn.y, turn.z).dot(axis), turn.w), -PI, PI)
+
+
+## The rotation of a body whose right-to-left line is `across`.
+static func facing(across: Vector3, max_turn: float, max_lean: float) -> Quaternion:
+	var turn := clampf(atan2(-across.z, across.x), -max_turn, max_turn)
+	var lean := clampf(atan2(across.y, Vector2(across.x, across.z).length()), -max_lean, max_lean)
+	return Quaternion(Vector3.UP, turn) * Quaternion(Vector3.BACK, lean)
+
+
+## Adds the shortest rotation to `turn` that points `rest` along `direction`.
+static func _swing(turn: Quaternion, rest: Vector3, direction: Vector3) -> Quaternion:
+	return Quaternion((turn * rest).normalized(), direction) * turn
+
+
+## Directions of an upper arm and forearm that put the wrist where it is on the
+## picture. `metre` is how much of the picture a metre covers there.
+static func reach(shoulder: Vector2, wrist: Vector2, metre: float, side: float) -> Array[Vector3]:
+	var longest := (UPPER_ARM + FOREARM) * 0.999
+	var flat := ((wrist - shoulder) / maxf(metre, 0.01)).limit_length(longest)
+	var to := Vector3(flat.x, -flat.y, minf(AHEAD, sqrt(maxf(longest * longest - flat.length_squared(), 0.0))))
+	# The elbow is somewhere on a circle around that line: mostly down, a bit
+	# outwards and back, as people hold it.
+	var along := (UPPER_ARM * UPPER_ARM - FOREARM * FOREARM + to.length_squared()) / (2.0 * to.length())
+	var aside := sqrt(maxf(UPPER_ARM * UPPER_ARM - along * along, 0.0))
+	var elbow := to.normalized() * along + Vector3(0.5 * side, -1, -0.3).slide(to.normalized()).normalized() * aside
+	return [elbow.normalized(), (to - elbow).normalized()]
+
+
+static func _hanging(limb: Limb) -> Vector3:
+	return Vector3(cos(HANG) * limb.side, -sin(HANG), 0)
+
+
+static func toward(from: Vector3, to: Vector3, weight: float) -> Vector3:
+	# Too close together to find an axis to turn around.
+	if from.distance_squared_to(to) < 1e-6:
+		return to
+	# Exact opposites have no single way round; go via the front.
+	if from.dot(to) < -0.999:
+		to = (to + Vector3(0, 0, 0.1)).normalized()
+	return from.slerp(to, weight).normalized()
+
+
+## How fast to blend towards a goal that is `off` radians away: slowly when it is
+## close, which hides the small errors of tracking, and fast for real movement.
+static func pace(off: float) -> float:
+	return remap(clampf(rad_to_deg(off), 3.0, 15.0), 3.0, 15.0, 3.0, 14.0)
+
+
+static func follows(already: bool, seen: float) -> bool:
+	return seen > (STOP if already else START)

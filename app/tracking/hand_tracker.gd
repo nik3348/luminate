@@ -1,0 +1,65 @@
+class_name HandTracker
+extends ImageWorker
+## Finds up to two hands and their finger joints with MediaPipe, through GDMP.
+
+## Emitted on the main thread, with an array of Hand.
+signal tracked(hands: Array)
+
+## Hands take the longest of the three to find, so they get the fewest images.
+const MIN_INTERVAL_MS := 80
+## But more while a hand moves fast.
+const HURRY_MS := 50
+
+class Hand:
+	var ms := 0 # When its picture was taken.
+	## Whether it looks like the left hand of the person in the picture.
+	var is_left: bool
+	## Position of the wrist, in widths of the picture.
+	var wrist: Vector2
+	## And of the knuckle where the middle finger starts, the middle of an open hand.
+	var knuckle: Vector2
+	## MediaPipe's 21 joints. +X is the character's left, +Y up, +Z to the camera.
+	var joints: PackedVector3Array
+
+var _task := MediaPipeHandLandmarker.new()
+var interval_ms := MIN_INTERVAL_MS
+var _last_ms := 0
+
+
+## Whether it is time for another image.
+func is_due() -> bool:
+	return Time.get_ticks_msec() - _last_ms >= interval_ms
+
+
+func submit(image: Image) -> void:
+	_last_ms = Time.get_ticks_msec()
+	super(image)
+
+
+func _model() -> String:
+	return "res://tracking/hand_landmarker.task"
+
+
+func _open_task(options: MediaPipeTaskBaseOptions) -> bool:
+	return _task.initialize(options, MediaPipeVisionTask.RUNNING_MODE_VIDEO, 2, 0.5, 0.5, 0.5)
+
+
+func _publish(result: Variant) -> void:
+	tracked.emit(result)
+
+
+func _detect(input: MediaPipeImage, ms: int) -> Variant:
+	var hands := []
+	var result: MediaPipeHandLandmarkerResult = _task.detect_video(input, ms)
+	if result == null:
+		return hands
+	for i in result.hand_landmarks.size():
+		var hand := Hand.new()
+		hand.ms = ms
+		hand.is_left = result.handedness[i].categories[0].category_name == "Left"
+		hand.wrist = BodyTracker.in_widths(result.hand_landmarks[i].landmarks[0], _aspect)
+		hand.knuckle = BodyTracker.in_widths(result.hand_landmarks[i].landmarks[9], _aspect)
+		for landmark in result.hand_world_landmarks[i].landmarks:
+			hand.joints.append(BodyTracker._point(landmark))
+		hands.append(hand)
+	return hands

@@ -31,6 +31,9 @@ const STUCK := 10.0
 ## The camera whose image is on screen.
 var feed: CameraFeed
 var fps := 0.0
+## Milliseconds between its pictures in the last second: the shortest, the usual and the
+## longest. Long exposures make all of them long; lost pictures only some.
+var gaps := Vector3i.ZERO
 ## Of the camera's image, as the camera sends it.
 var image_size := Vector2i.ZERO
 ## Whether to show the whole sensor. Takes effect at the next start().
@@ -55,6 +58,8 @@ var _preview := ColorRect.new()
 var _small := SubViewport.new()
 var _small_rect := ColorRect.new()
 var _frames := 0
+var _last_frame := 0
+var _gaps: Array[int] = []
 var _elapsed := 0.0
 
 
@@ -262,6 +267,8 @@ func _on_frame() -> void:
 	if feed != _open:
 		show_feed(_open)
 	_frames += 1
+	_gaps.append(Time.get_ticks_msec() - _last_frame)
+	_last_frame = Time.get_ticks_msec()
 	var mat: ShaderMaterial = _preview.material
 	var tex: CameraTexture = mat.get_shader_parameter("y_tex")
 	var image := Vector2(tex.get_width(), tex.get_height())
@@ -292,5 +299,8 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	if _elapsed >= 1.0:
 		fps = _frames / _elapsed
+		_gaps.sort()
+		gaps = Vector3i(_gaps[0], _gaps[_gaps.size() / 2], _gaps[-1]) if _gaps else Vector3i.ZERO
+		_gaps.clear()
 		_frames = 0
 		_elapsed = 0.0

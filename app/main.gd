@@ -451,7 +451,9 @@ func _on_body_tracked(body: BodyTracker.Body) -> void:
 	tracker.aim(body)
 	avatar_view.follow_body(body, camera_view.image_rect())
 	if avatar_view.body_pose:
-		hand_tracker.interval_ms = avatar_view.body_pose.hand_interval_ms()
+		var hurry := avatar_view.body_pose.hurries()
+		hand_tracker.interval_ms = HandTracker.HURRY_MS if hurry else HandTracker.MIN_INTERVAL_MS
+		body_tracker.interval_ms = BodyTracker.HURRY_MS if hurry else BodyTracker.MIN_INTERVAL_MS
 
 
 func _process(delta: float) -> void:
@@ -468,8 +470,8 @@ func _process(delta: float) -> void:
 		return
 	if OS.has_feature("mobile"): # Computers draw this in software, slowly.
 		camera_view.judge(Engine.get_frames_per_second())
-	print("%s: camera %s %.0f fps, app %d fps (slowest %.0f ms), tracking %.0f fps (%.0f ms), body %.0f fps (%.0f ms), hands %.0f fps (%.0f ms), arms %s, legs %s | %s" % [
-			camera_view.feed.get_name() if camera_view.feed else "none", camera_view.image_size, camera_view.fps, Engine.get_frames_per_second(), _slowest * 1000.0, _results / _elapsed, tracker.detect_ms,
+	print("%s: camera %s %.0f fps (gaps %s ms), app %d fps (slowest %.0f ms), tracking %.0f fps (%.0f ms), body %.0f fps (%.0f ms), hands %.0f fps (%.0f ms), arms %s, legs %s | %s" % [
+			camera_view.feed.get_name() if camera_view.feed else "none", camera_view.image_size, camera_view.fps, camera_view.gaps, Engine.get_frames_per_second(), _slowest * 1000.0, _results / _elapsed, tracker.detect_ms,
 			_bodies / _elapsed, body_tracker.detect_ms, _hands / _elapsed, hand_tracker.detect_ms, avatar_view.body_pose.describe() if avatar_view.body_pose else "none",
 			avatar_view.body_pose.legs.describe() if avatar_view.body_pose else "none", _describe()])
 	_results = 0

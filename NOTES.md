@@ -213,7 +213,7 @@ Characters (add, switch, remove, unusable files):
 
 ## Body tracking
 - `body_tracker.gd` runs MediaPipe's pose lite model (5.8 MB, Apache 2.0) on its
-  own thread, on at most every second camera image. It shares `image_worker.gd`
+  own thread, at most every 45 ms, or 25 while an arm moves fast. It shares `image_worker.gd`
   with face tracking.
 - `body_pose.gd` turns the torso from the line between the shoulders, and copies
   the directions of the upper arms and forearms. `_land()` then bends each arm so that
@@ -229,9 +229,15 @@ Characters (add, switch, remove, unusable files):
 - Moving hands: the hand model loses a hand that is blurred, and the character's hand then
   stood still for up to 0.35 s. `body_pose.gd` now moves the last found hand along with the
   body model's wrist, compared at the time of the hand's picture. Also: hands are looked for
-  every 50 ms instead of 80 while one moves fast, and smoothing is faster when far off. In the
-  simulation, moves went from 154-289 ms late to 108-127 (`delay_test`). Catching up faster
-  at small distances too made arms jerk (`landing_test`).
+  every 50 ms instead of 80 while one moves fast, and smoothing is faster when far off. Catching
+  up faster at small distances too made arms jerk (`landing_test`).
+- Looking ahead: a moving hand is drawn where it should be by now, from its speed over the last
+  0.1 s, at most 0.12 picture widths ahead and less while it slows down. It glides there with
+  momentum. The first try took the speed from two pictures and followed at once: less late, but
+  the user saw it snapping. Uneven timing and trembling, now simulated too, made it 3.5 times
+  rougher than before. Now it is about half as rough as before, normal moves are 91-127 ms late
+  in place of 166-179, and flicks under 0.25 s as late as they were (`delay_test`).
+  The user found it decent on the phone.
 - The palm's direction used to place an arm is averaged over frames. The arm decides the
   palm again, and a nearly straight arm shook between two poses.
 - `hand_tracker.gd` runs MediaPipe's hand model (7.8 MB, Apache 2.0) at most every
@@ -276,6 +282,9 @@ Characters (add, switch, remove, unusable files):
 - Eye direction on the phone, and with a VRM 1.0 character that has eye bones.
 - Speech and Flip in a real recording, the Android side of photos and of the clips page,
   and full-body shots of a moving person.
-- In Wide, the front camera sometimes gives 19-23 fps in place of 30; the cause is unknown.
+- In Wide, the front camera sometimes gives 19-23 fps in place of 30. The log's
+  "gaps" (shortest, usual, longest ms between pictures) were about 50 in the middle, second after
+  second, so the camera sends 20 and none are lost here. Probably Android exposes longer in dim
+  light: Godot's camera sets no lowest frame rate. Not yet compared with bright light.
 - Ideas: a shadow on the floor, replace the background, set
   expressions, an app icon, first-run help, a smaller app (118 MB), iOS.

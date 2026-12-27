@@ -7,17 +7,26 @@ extends RefCounted
 const ARM_SPEED := 14.0
 ## For how far a hand is in front, which trembles more than its place on the picture.
 const DEPTH_SPEED := 9.0
-## A hand catches up faster the further it is from where it should be, in picture
-## widths: calm when still, quick when it moves.
-const CATCH_UP_SPEED := 34.0
-const CATCH_UP_FROM := 0.08
-const CATCH_UP_TO := 0.25
+## How quickly a hand glides to where it should be. It has momentum, so that uneven results
+## do not make it jerk.
+const GLIDE := 20.0
 ## Smaller movements of the body model's wrist than this are only its shaking.
 const SHAKING := 0.015
 ## Further than a wrist can move between two results: the model took something else.
 const JUMP := 0.3
-## How far a wrist moves between two results when it is in a hurry.
-const HURRY := 0.03
+## Picture widths a second at which a wrist is in a hurry.
+const HURRY := 0.3
+## A wrist's speed is taken from its places during this time, in seconds: the time between
+## only two is too uneven.
+const SPEED_TIME := 0.1
+## A moving hand is drawn ahead of where it was found, by what it moves in this many seconds
+## and in those since the last result (up to the second number), to make up for the time that
+## tracking and gliding take. Slower than SLOW, in picture widths a second, that fades out.
+const LEAD := 0.1
+const NEXT_RESULT := 0.07
+const SLOW := Vector2(0.05, 0.4)
+## Never further than this, in picture widths: a hand can stop at any moment.
+const MOST_AHEAD := 0.12
 const TORSO_SPEED := 8.0
 ## How fast an arm changes between following and hanging relaxed.
 const RELAX_SPEED := 6.0
@@ -79,6 +88,11 @@ class Limb:
 	var found_from: Vector2
 	var trail: Array[Vector3] = [] # The latest wrists of the body model, with their times.
 	var hurries := false
+	var velocity: Vector2 # In picture widths a second; less when it slows down.
+	var speed := 0.0 # The same, without that.
+	var spot_speed: Vector2 # Of the drawn hand.
+	var knuckle_speed: Vector2
+	var result_age := 0.0 # Seconds since the body model's last result.
 	var shoulder: Vector2
 	var metre := 0.0
 	# What the tracker is certain of.
@@ -226,12 +240,15 @@ func _reach_for(limb: Limb, wrist: Vector2) -> void:
 ## Remembers where the body model saw a wrist lately.
 func _trace(limb: Limb, ms: int) -> void:
 	limb.hurries = false
+	limb.velocity = Vector2.ZERO
+	limb.result_age = 0.0
+	var before := limb.speed
+	limb.speed = 0.0
 	if not limb.saw_wrist:
 		limb.trail.clear()
 		return
 	if limb.trail:
 		var step := limb.wrist.distance_to(Vector2(limb.trail[-1].x, limb.trail[-1].y))
-		limb.hurries = step > HURRY
 		if step > JUMP: # What was found before cannot be compared with this.
 			limb.trail.clear()
 			limb.found_wrist = limb.found
@@ -240,6 +257,29 @@ func _trace(limb: Limb, ms: int) -> void:
 	limb.trail.append(Vector3(limb.wrist.x, limb.wrist.y, ms))
 	if limb.trail.size() > 8:
 		limb.trail.pop_front()
+	limb.velocity = _velocity(limb.trail)
+	limb.speed = limb.velocity.length()
+	limb.hurries = limb.speed > HURRY
+	# A hand that slows down is about to stop, and must not shoot past.
+	var slowing := pow(minf(limb.speed / maxf(before, 0.01), 1.0), 3.0)
+	limb.velocity *= smoothstep(SLOW.x, SLOW.y, limb.speed) * slowing
+
+
+## The speed that fits the latest places best, in picture widths a second.
+static func _velocity(trail: Array[Vector3]) -> Vector2:
+	var used := trail.filter(func(point: Vector3) -> bool: return trail[-1].z - point.z <= SPEED_TIME * 1000.0)
+	if used.size() < 2:
+		return Vector2.ZERO
+	var middle := Vector3.ZERO
+	for point: Vector3 in used:
+		middle += point / used.size()
+	var along := Vector2.ZERO
+	var spread := 0.0
+	for point: Vector3 in used:
+		var off := point - middle
+		along += Vector2(off.x, off.y) * off.z
+		spread += off.z * off.z
+	return along / spread * 1000.0 if spread > 0.0 else Vector2.ZERO
 
 
 ## Where the body model saw the wrist on the picture of that time.
@@ -268,9 +308,9 @@ func _carry(limb: Limb) -> void:
 	limb.goal_knuckle = limb.found_knuckle + moved
 
 
-## How long to wait between two looks for hands.
-func hand_interval_ms() -> int:
-	return HandTracker.HURRY_MS if _limbs.any(func(limb: Limb) -> bool: return limb.hurries) else HandTracker.MIN_INTERVAL_MS
+## Whether an arm moves so fast that it should be looked for as often as possible.
+func hurries() -> bool:
+	return _limbs.any(func(limb: Limb) -> bool: return limb.hurries)
 
 
 ## Whether an arm's hand was found far from where the body model puts its wrist. The
@@ -342,16 +382,35 @@ func update(delta: float, before_arms := Callable()) -> void:
 		# A forearm that is out of view continues the line of the upper arm.
 		limb.lower = toward(limb.lower, toward(limb.upper, limb.goal_lower, limb.weight_lower), blend)
 		limb.hand.update(delta, limb.follow_lower)
-		var off := limb.spot.distance_to(limb.goal_spot)
-		var catch_up := 1.0 - exp(-lerpf(ARM_SPEED, CATCH_UP_SPEED, smoothstep(CATCH_UP_FROM, CATCH_UP_TO, off)) * delta)
-		limb.spot = limb.spot.lerp(limb.goal_spot, catch_up if limb.weight_lower > 0.0 else 1.0)
-		limb.knuckle = limb.knuckle.lerp(limb.goal_knuckle, catch_up if limb.weight_lower > 0.0 else 1.0)
+		limb.result_age += delta
+		var ahead := (limb.velocity * (LEAD + minf(limb.result_age, NEXT_RESULT))).limit_length(MOST_AHEAD)
+		if limb.weight_lower > 0.0:
+			var moved := glide(limb.spot, limb.spot_speed, limb.goal_spot + ahead, delta)
+			limb.spot = moved[0]
+			limb.spot_speed = moved[1]
+			moved = glide(limb.knuckle, limb.knuckle_speed, limb.goal_knuckle + ahead, delta)
+			limb.knuckle = moved[0]
+			limb.knuckle_speed = moved[1]
+		else:
+			limb.spot = limb.goal_spot
+			limb.knuckle = limb.goal_knuckle
+			limb.spot_speed = Vector2.ZERO
+			limb.knuckle_speed = Vector2.ZERO
 		limb.ahead = lerpf(limb.ahead, limb.goal_ahead, 1.0 - exp(-DEPTH_SPEED * delta) if limb.trust > 0.0 else 1.0)
 		limb.trust = lerpf(limb.trust, limb.goal_trust, blend)
 		var directions: Array[Vector3] = [limb.upper, limb.lower]
 		if point_at and limb.weight_lower > 0.0:
 			directions = _land(limb)
 		_pose(limb, directions[0], directions[1])
+
+
+## Moves a point towards a goal like a damped spring: it has momentum, so it never jerks,
+## and does not swing past. Returns its new place and speed.
+static func glide(from: Vector2, speed: Vector2, goal: Vector2, delta: float) -> Array[Vector2]:
+	var off := from - goal
+	var push := (speed + GLIDE * off) * delta
+	var left := exp(-GLIDE * delta)
+	return [goal + (off + push) * left, (speed - GLIDE * push) * left]
 
 
 ## How many parts of the left and right arm are being followed, for the statistics.

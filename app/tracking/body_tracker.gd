@@ -6,7 +6,9 @@ extends ImageWorker
 signal tracked(body: Body)
 
 ## Bodies move slower than faces, and this leaves time for face tracking.
-const MIN_INTERVAL_MS := 50
+const MIN_INTERVAL_MS := 45
+## But every picture counts while an arm moves fast.
+const HURRY_MS := 25
 ## MediaPipe's numbers for the shoulder, elbow and wrist.
 const LEFT := [11, 13, 15]
 const RIGHT := [12, 14, 16]
@@ -68,12 +70,13 @@ class Body:
 	var height: float
 
 var _task := MediaPipePoseLandmarker.new()
+var interval_ms := MIN_INTERVAL_MS
 var _last_ms := 0
 
 
 ## Whether it is time for another image.
 func is_due() -> bool:
-	return Time.get_ticks_msec() - _last_ms >= MIN_INTERVAL_MS
+	return Time.get_ticks_msec() - _last_ms >= interval_ms
 
 
 func submit(image: Image) -> void:

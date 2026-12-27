@@ -18,8 +18,9 @@ var more := MorePanel.new()
 var clips := ClipPanel.new()
 var countdown := Countdown.new()
 var hand_sign := HandSign.new()
+var recenter := Button.new() # Over the picture, but not in the video.
 var settings := ConfigFile.new()
-var status := Label.new()
+var status := Note.new()
 ## Set when the app is about to close, and when it will once the video is saved.
 var quitting := false
 var quit_when_saved := false
@@ -27,6 +28,7 @@ var _loader: Thread
 var _after_countdown: Callable
 var _starting := false
 var _flash := ColorRect.new()
+var _gliding: Tween
 var _light_ms := 0 # When the room's light was last measured.
 var _sign_ms := 0 # When hands were last looked at.
 var _back_frame := -1
@@ -73,8 +75,9 @@ func _ready() -> void:
 	camera_view.frame_shown.connect(_on_frame)
 	tracker.tracked.connect(_on_tracked)
 	status.add_theme_font_size_override("font_size", 30)
-	status.add_theme_constant_override("outline_size", 10)
-	status.add_theme_color_override("font_outline_color", Color.BLACK)
+	status.add_theme_stylebox_override("normal", Look.box(Color(Look.NIGHT, 0.85), 28, 24))
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status.mouse_filter = MOUSE_FILTER_IGNORE
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
 	status.offset_left = 32
@@ -82,6 +85,18 @@ func _ready() -> void:
 	status.offset_top = 80
 	add_child(status)
 	add_child(controls)
+	Look.plain(recenter, "recenter", 40)
+	recenter.text = "Recenter"
+	recenter.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	recenter.add_theme_font_size_override("font_size", 28)
+	recenter.add_theme_constant_override("h_separation", 12)
+	for state in ["normal", "hover", "pressed"]:
+		var pill := Look.box(Color(Look.NIGHT, 0.95 if state == "pressed" else 0.7), 42)
+		pill.content_margin_left = 26
+		pill.content_margin_right = 32
+		recenter.add_theme_stylebox_override(state, pill)
+	recenter.pressed.connect(_recenter)
+	add_child(recenter)
 	_fit_stage()
 	for page: ScreenPanel in [panel, more, clips]:
 		add_child(page)
@@ -96,7 +111,7 @@ func _ready() -> void:
 	controls.size_changed.connect(func(value: float) -> void: avatar_view.size_factor = value)
 	controls.size_settled.connect(_save)
 	controls.more_pressed.connect(more.show)
-	more.reset_pressed.connect(_reset)
+	controls.slider.drag_started.connect(_stop_gliding)
 	more.changed.connect(_save)
 	more.clips_pressed.connect(func() -> void:
 		clips.refresh()
@@ -263,6 +278,7 @@ func _in_background(work: Callable) -> Variant:
 func _fit_stage() -> void:
 	var scale := get_viewport().get_screen_transform().get_scale()
 	stage.size = Vector2i((size * scale).round())
+	recenter.position = Vector2(size.x / 2.0, controls.position.y - 40.0) - Vector2(recenter.get_combined_minimum_size().x / 2.0, Look.TOUCH)
 	camera_view.bottom_space = (size.y - controls.position.y + 16.0) * scale.y
 
 
@@ -303,7 +319,7 @@ func _take_photo() -> void:
 			_flash.color = Color.WHITE
 			create_tween().tween_property(_flash, "color", Color(1, 1, 1, 0), 0.15)
 			var error := await PhotoSaver.save(stage, camera_view.image_rect())
-			_notify(error if error else "Photo saved to your gallery, in Pictures/Lumi."))
+			_notify(error if error else "Photo saved in Pictures/Lumi"))
 
 
 func _camera_is_ready() -> bool:
@@ -323,7 +339,7 @@ func _on_recorded(error: String) -> void:
 	if quit_when_saved:
 		_quit()
 		return
-	_notify(error if error else "Saved to your gallery, in Movies/Lumi.")
+	_notify(error if error else "Video saved in Movies/Lumi")
 
 
 ## Shows a message for a few seconds.
@@ -340,16 +356,25 @@ func _notify(text: String) -> void:
 ## Dragging anywhere outside the buttons moves the character.
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		_stop_gliding()
 		avatar_view.drag(event.relative * stage.size.y / size.y)
 	elif event is InputEventMouseButton and not event.pressed:
 		_save()
 
 
-func _reset() -> void:
-	avatar_view.nudge = Vector2.ZERO
-	avatar_view.nudge_whole = Vector2.ZERO
-	controls.slider.value = 1.0
-	_save()
+## Puts the character back on the user, at its normal size. It glides, because a jump
+## would look bad in a video.
+func _recenter() -> void:
+	_stop_gliding()
+	_gliding = create_tween().set_parallel().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_gliding.tween_property(avatar_view, avatar_view.nudge_name(), Vector2.ZERO, 0.25)
+	_gliding.tween_property(controls.slider, "value", 1.0, 0.25)
+	_gliding.finished.connect(_save)
+
+
+func _stop_gliding() -> void:
+	if _gliding:
+		_gliding.kill()
 
 
 func _flip() -> void:
@@ -432,6 +457,7 @@ func _on_body_tracked(body: BodyTracker.Body) -> void:
 func _process(delta: float) -> void:
 	if recorder.recording and more.limit > 0 and recorder.seconds >= more.limit:
 		recorder.stop()
+	recenter.visible = avatar_view.is_moved()
 	camera_view.hold = recorder.recording or countdown.running
 	controls.show_recording(recorder.recording, int(recorder.seconds), countdown.running)
 	var signing := more.hand_sign and Time.get_ticks_msec() - _sign_ms < HandSign.GAP_MS

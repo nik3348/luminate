@@ -19,9 +19,8 @@ var flip := Button.new()
 var wide := Button.new() # Lit while it is on.
 var more := Button.new()
 var photo := Button.new()
-var record := Button.new()
+var record := RecordButton.new()
 var character := Button.new()
-var _held := ColorRect.new() # How long the hand sign has been held.
 
 
 func _ready() -> void:
@@ -30,89 +29,103 @@ func _ready() -> void:
 	offset_left = 40
 	offset_right = -40
 	offset_bottom = -45
-	add_theme_constant_override("separation", 28)
+	add_theme_constant_override("separation", 12)
 
 	slider.min_value = MIN_SIZE
 	slider.max_value = MAX_SIZE
 	slider.step = 0.01
 	slider.custom_minimum_size.y = 72
-	slider.add_theme_stylebox_override("slider", _box(Color(0.35, 0.35, 0.38), 7, 7))
-	slider.add_theme_stylebox_override("grabber_area", _box(Color(1, 1, 1, 0.8), 7, 7))
-	slider.add_theme_stylebox_override("grabber_area_highlight", _box(Color.WHITE, 7, 7))
+	slider.add_theme_stylebox_override("slider", Look.box(Color(1, 1, 1, 0.25), 3, 3))
+	for area in ["grabber_area", "grabber_area_highlight"]:
+		slider.add_theme_stylebox_override(area, Look.box(Look.INK, 3, 3))
 	for icon in ["grabber", "grabber_highlight"]:
-		slider.add_theme_icon_override(icon, _dot(60))
+		slider.add_theme_icon_override(icon, _dot(40))
 	slider.value_changed.connect(size_changed.emit)
 	slider.drag_ended.connect(func(_changed: bool) -> void: size_settled.emit())
 	slider.size_flags_horizontal = SIZE_EXPAND_FILL
 	slider.size_flags_vertical = SIZE_SHRINK_CENTER
 	var top := HBoxContainer.new()
-	var row := HBoxContainer.new()
-	for box: HBoxContainer in [top, row]:
-		box.add_theme_constant_override("separation", 28)
-		add_child(box)
-	row.add_theme_constant_override("separation", 16)
+	top.add_theme_constant_override("separation", 18)
+	add_child(top)
+	top.add_child(_face(28)) # From a small character to a large one.
 	top.add_child(slider)
-	for item in [[top, character, "Character", character_pressed], [row, more, "More", more_pressed],
-			[row, photo, "Photo", photo_pressed], [row, record, "Record", record_pressed], [row, flip, "Flip", flip_pressed]]:
-		style(item[1], item[2], Color(0.2, 0.2, 0.23, 0.9))
-		item[1].pressed.connect(item[3].emit)
-		item[0].add_child(item[1])
-	style(wide, "Wide", Color(0.2, 0.2, 0.23, 0.9))
+	top.add_child(_face(46))
+	Look.plain(wide)
+	wide.text = "Wide"
+	wide.add_theme_font_size_override("font_size", 26)
+	wide.custom_minimum_size = Vector2(112, 72)
 	wide.toggle_mode = true
+	for state in ["normal", "hover", "disabled"]:
+		wide.add_theme_stylebox_override(state, _pill(Color(1, 1, 1, 0.14)))
 	for state in ["pressed", "hover_pressed"]:
-		wide.add_theme_stylebox_override(state, _box(Color(0.16, 0.5, 0.36), 24, 16))
+		wide.add_theme_stylebox_override(state, _pill(Look.LAMP))
+		wide.add_theme_color_override("font_%s_color" % state, Look.NIGHT)
 	wide.toggled.connect(wide_toggled.emit)
 	top.add_child(wide)
-	top.add_theme_constant_override("separation", 16)
-	for button: Button in [character, wide]:
-		button.size_flags_horizontal = SIZE_SHRINK_END
-	record.size_flags_stretch_ratio = 1.6
-	_held.mouse_filter = MOUSE_FILTER_IGNORE
-	_held.size.y = 10
-	record.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
-	record.add_child(_held)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	add_child(row)
+	for item in [[character, "Character", character_pressed], [photo, "Photo", photo_pressed], [record, "Record", record_pressed],
+			[flip, "Flip", flip_pressed], [more, "More", more_pressed]]:
+		var button: Button = item[0]
+		if button != record:
+			Look.plain(button, item[1].to_lower(), 52)
+			button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+			button.add_theme_font_size_override("font_size", 24)
+			for state in ["normal", "hover", "pressed", "disabled"]:
+				var space := StyleBoxEmpty.new()
+				space.content_margin_top = RecordButton.RADIUS - 26.0 # In line with the ring.
+				button.add_theme_stylebox_override(state, space)
+			button.add_theme_color_override("icon_pressed_color", Look.LAMP)
+			button.add_theme_color_override("font_pressed_color", Look.LAMP)
+		button.text = item[1]
+		button.size_flags_horizontal = SIZE_EXPAND_FILL
+		button.size_flags_stretch_ratio = 1.0
+		button.custom_minimum_size.x = 120 # All the same, so that Record is in the middle.
+		button.pressed.connect(item[2].emit)
+		row.add_child(button)
+	record.custom_minimum_size.y = 142
+	resized.connect(queue_redraw)
 	show_recording(false, 0)
 
 
-## Fills a bar along the Record button, from 0 to 1.
+## Darkens the picture behind the controls, on screens where they overlap.
+func _draw() -> void:
+	draw_rect(Rect2(-offset_left, -16, size.x + 80, size.y + 80), Color(0, 0, 0, 0.45))
+
+
+## Fills the ring of the Record button, from 0 to 1.
 func show_sign(progress: float) -> void:
-	_held.size.x = record.size.x * progress
+	record.held = progress
 
 
 func show_recording(on: bool, seconds: int, counting := false) -> void:
-	var text := "Stop %d:%02d" % [seconds / 60, seconds % 60] if on else "Cancel" if counting else "Record"
-	if record.text == text and record.has_meta("styled"):
-		return
-	record.set_meta("styled", true)
-	record.text = text
+	record.text = "%d:%02d" % [seconds / 60, seconds % 60] if on else "Cancel" if counting else "Record"
+	record.stops = on or counting
 	character.disabled = on or counting # Its file picker would end the recording.
 	wide.disabled = on or counting # A video cannot change shape.
 	more.disabled = on or counting
 	photo.disabled = on or counting
 	flip.disabled = counting
-	var color := Color(0.85, 0.1, 0.15) if on else Color(0.6, 0.08, 0.12, 0.8)
-	for state in ["normal", "hover"]:
-		record.add_theme_stylebox_override(state, _box(color, 24, 16))
 
 
-## Gives a button the app's look.
-static func style(button: Button, text: String, color: Color) -> void:
-	button.text = text
-	button.focus_mode = FOCUS_NONE
-	button.size_flags_horizontal = SIZE_EXPAND_FILL
-	button.custom_minimum_size.y = 96
-	button.add_theme_font_size_override("font_size", 32)
-	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.3))
-	for state in ["normal", "hover", "disabled"]:
-		button.add_theme_stylebox_override(state, _box(color, 24, 16))
-	button.add_theme_stylebox_override("pressed", _box(color.darkened(0.4), 24, 16))
+func _face(width: int) -> TextureRect:
+	var face := TextureRect.new()
+	face.texture = Look.icon("character")
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.custom_minimum_size = Vector2(width, width)
+	face.size_flags_vertical = SIZE_SHRINK_CENTER
+	face.modulate = Look.MUTED
+	return face
 
 
-static func _box(color: Color, radius: int, margin: int) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = color
-	box.set_corner_radius_all(radius)
-	box.set_content_margin_all(margin)
+## Lower than the area that takes the taps.
+func _pill(color: Color) -> StyleBoxFlat:
+	var box := Look.box(color, 28)
+	box.expand_margin_top = -8
+	box.expand_margin_bottom = -8
 	return box
 
 

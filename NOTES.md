@@ -7,6 +7,9 @@ over their head, following their face. No accounts, uploads or character shop.
 - `app/`: the real app. `camera/` = camera layer, `avatar/` = character layer,
   `tracking/` = face tracking, `recording/` = video recording, `characters/` =
   loading, storing and choosing characters.
+- `app/look.gd`: the app's colours, icons (`icons/`, 24-unit line drawings) and button styles.
+  Yellow marks what is on or chosen; red is only for recording and deleting. Pages are lists
+  of `list_row.gd`. Deleting always takes two taps.
 - `recorder_plugin/`: Java source of the Android recorder add-on. `build.sh`
   compiles it (no Gradle project of its own) into `app/addons/lumi_recorder/`.
 - `hello/`, `camera_test/`: small standalone checks from milestones 1 and 2.
@@ -147,6 +150,8 @@ Characters (add, switch, remove, unusable files):
   `user://settings.cfg`.
 - Full-body shots have a nudge of their own (`nudge_whole`), because a small drag from
   far away is many centimetres. The character's eyes always stay inside the picture.
+- Recenter shows over the picture, outside the video, once the character is moved or resized.
+  It clears the size and the nudge in use, up close or full-body, not the other one.
 - A slider sends no signal when it is set to the value it already has, so a saved
   size equal to the smallest one was ignored at launch. `main.gd` now sets it directly.
 - `app` uses Godot's Gradle build, which add-ons need; `build.sh` installs the

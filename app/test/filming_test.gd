@@ -54,14 +54,14 @@ func _options() -> void:
 	await _press(main.more.buttons.limit)
 	await _press(main.more.buttons.hand_sign)
 	await _press(main.more.buttons.room_light)
-	check("options change: %s" % main.more.buttons.countdown.text, main.more.countdown == 3 and main.more.limit == 15 and main.more.hand_sign)
+	check("options change: %s" % main.more.buttons.countdown.value.text, main.more.countdown == 3 and main.more.limit == 15 and main.more.hand_sign)
 	await _frames(2)
 	_picture("_more")
 	main.camera_view.feed.feed_is_active = false
 	main.free()
 	main = await _launch()
 	await _show(main, y, cbcr)
-	check("options survive a restart", main.more.countdown == 3 and main.more.limit == 15 and main.more.hand_sign and not main.more.room_light and main.more.buttons.countdown.text == "Countdown: 3 s")
+	check("options survive a restart", main.more.countdown == 3 and main.more.limit == 15 and main.more.hand_sign and not main.more.room_light and main.more.buttons.countdown.value.text == "3 s")
 	await _press(main.controls.more)
 	main.notification(NOTIFICATION_WM_GO_BACK_REQUEST)
 	check("back closes More", not main.more.visible)
@@ -93,6 +93,7 @@ func _recording() -> void:
 	_picture("_countdown")
 	await _wait(3.3)
 	check("then it records", fake.calls.count("start") == 1 and main.recorder.recording and not main.countdown.visible)
+	_picture("_recording")
 	check("flip works while recording, a photo does not", not main.controls.flip.disabled and main.controls.photo.disabled)
 	main.more.limit = 1
 	await _wait(1.3)
@@ -131,7 +132,8 @@ func _photos() -> void:
 	var image := Image.new()
 	image.load_jpg_from_buffer(fake.photo)
 	check("the photo is the picture's area, %s" % image.get_size(), image.get_size() == Vector2i(main.camera_view.image_rect().size))
-	check("it says where the photo is: %s" % main.status.text, main.status.text == "Photo saved to your gallery, in Pictures/Lumi.")
+	_picture("_saved")
+	check("it says where the photo is: %s" % main.status.text, main.status.text == "Photo saved in Pictures/Lumi")
 	var shown := get_viewport().get_texture().get_image()
 	var scale := Vector2(shown.get_size()) / main.size
 	var place: Rect2 = main.frame.area
@@ -213,7 +215,7 @@ func _sign() -> void:
 	check("nor while a page is open", not main.countdown.running)
 	main.more.hide()
 	await _hold(1.0)
-	check("a bar shows the progress, %.0f" % main.controls._held.size.x, main.controls._held.size.x > main.controls.record.size.x * 0.4)
+	check("a bar shows the progress, %.0f" % (main.controls.record.held * 100.0), main.controls.record.held > 0.4)
 	_picture("_sign")
 	await _hold(0.8)
 	check("the sign starts a countdown of at least 3 s", main.countdown.running and main.countdown.text == "3")
@@ -246,7 +248,7 @@ func _hand(victory: bool) -> HandTracker.Hand:
 
 
 func _clips() -> void:
-	check("titles show the length", ClipStore.title({"kind": "video", "taken": 0, "seconds": 80}).ends_with("1:20"))
+	check("titles show the length", ClipStore.length({"kind": "video", "taken": 0, "seconds": 80}).ends_with("1:20"))
 	await _press(main.controls.more)
 	await _press(main.more.buttons.clips)
 	check("an empty list says so", main.clips.visible and main.clips.message.text == "Nothing recorded yet.")
@@ -264,7 +266,7 @@ func _clips() -> void:
 	await _press(rows.get_child(0).get_child(2))
 	check("one tap does not delete", fake.calls.back() == "shareClip clip1" and rows.get_child(0).get_child(2).text == "Sure?")
 	await _wait(3.3)
-	check("and is forgotten after a while", rows.get_child(0).get_child(2).text == "Delete")
+	check("and is forgotten after a while", rows.get_child(0).get_child(2).text == "")
 	for i in 2:
 		await _press(rows.get_child(0).get_child(2))
 	check("two taps delete", rows.get_child_count() == 2 and fake.calls.back() == "deleteClip clip0")

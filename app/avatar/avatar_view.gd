@@ -157,6 +157,16 @@ func drag(pixels: Vector2) -> void:
 		nudge = _keep_inside(nudge + pixels / size.y * _span)
 
 
+## Which of the two nudges is in use.
+func nudge_name() -> String:
+	return "nudge_whole" if body_pose and body_pose.legs.is_whole() else "nudge"
+
+
+## Whether the user has clearly moved or resized the character.
+func is_moved() -> bool:
+	return get(nudge_name()).length() > 1.0 or not is_equal_approx(size_factor, 1.0)
+
+
 ## Shortens a nudge that would move the character's eyes out of the picture.
 func _keep_inside(wanted: Vector2) -> Vector2:
 	var centimetre := Vector2(size.y / size.x, 1.0) / _span # As fractions of this view.

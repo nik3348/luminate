@@ -14,6 +14,7 @@ func _ready() -> void:
 
 	check("the picture is clear of the controls, %s" % main.frame.area, main.frame.area.end.y <= main.controls.position.y and main.frame.area.position.y >= 0.0)
 	check("no text covers the picture", main.status.text == "")
+	check("Recenter is hidden while the character is in place", not main.recenter.visible)
 
 	var from := _eyes_on_screen(main)
 	await _drag(Vector2(300, 500), Vector2(400, 560))
@@ -42,6 +43,7 @@ func _ready() -> void:
 	check("flip opens the back camera", main.camera_view.feed.get_name() == "back" and main.camera_view.feed.feed_is_active)
 	check("only one camera is active", CameraServer.feeds().filter(func(f): return f.feed_is_active).size() == 1)
 	check("back camera is not mirrored", main.camera_view._preview.material.get_shader_parameter("mirror") == false)
+	check("Recenter shows once it is moved, inside the picture", main.recenter.visible and main.frame.area.encloses(main.recenter.get_global_rect()))
 	get_viewport().get_texture().get_image().save_png(OS.get_cmdline_user_args()[0])
 	print("flip ", main.controls.flip.get_global_rect(), " slider ", slider.get_global_rect(), " screen ", main.size)
 
@@ -62,7 +64,7 @@ func _ready() -> void:
 	check("settings survive a restart", main.avatar_view.nudge.is_equal_approx(nudge)
 			and is_equal_approx(main.avatar_view.size_factor, size_factor) and main.camera_view.feed.get_name() == "back")
 	await _reset(main)
-	check("reset restores the defaults, nudge %s size %.9f" % [main.avatar_view.nudge, main.avatar_view.size_factor], main.avatar_view.nudge == Vector2.ZERO and main.avatar_view.size_factor == 1.0)
+	check("recentering restores the defaults, nudge %s size %.9f" % [main.avatar_view.nudge, main.avatar_view.size_factor], main.avatar_view.nudge == Vector2.ZERO and main.avatar_view.size_factor == 1.0)
 	await _tap(main.controls.flip.get_global_rect().get_center())
 	await _show(main, y, cbcr)
 	check("flip returns to the front camera", main.camera_view.feed.get_name() == "front")
@@ -120,7 +122,20 @@ func _placement(main: Control) -> void:
 	await _drag(Vector2(300, 600), Vector2(300, 500))
 	check("and comes back at once", _eyes_on_screen(main).y < main.frame.area.end.y - 90.0)
 	await _reset(main)
-	check("reset clears both places", view.nudge == Vector2.ZERO and view.nudge_whole == Vector2.ZERO)
+	check("recentering up close keeps the place in full-body shots", view.nudge == Vector2.ZERO and view.nudge_whole != Vector2.ZERO)
+	view.follow_body(body, main.camera_view.image_rect())
+	await _wait(0.2)
+	await _reset(main)
+	check("which has its own", view.nudge_whole == Vector2.ZERO)
+	view.follow_body(null, main.camera_view.image_rect())
+	await _wait(1.5)
+	await _drag(Vector2(300, 300), Vector2(300, 400))
+	await _tap(main.recenter.get_global_rect().get_center())
+	await _drag(Vector2(300, 300), Vector2(300, 400))
+	var kept := view.nudge
+	await _wait(0.4)
+	check("a drag stops the recentering", view.nudge == kept and kept != Vector2.ZERO)
+	await _reset(main)
 
 
 ## Wide shows the whole 4:3 sensor. Tall is cut from it.
@@ -156,6 +171,6 @@ func _wide(main: Control, y: Image, cbcr: Image) -> void:
 
 
 func _reset(main: Control) -> void:
-	await _tap(main.controls.more.get_global_rect().get_center())
-	await _tap(main.more.buttons.reset.get_global_rect().get_center())
-	check("reset closes the More page", not main.more.visible)
+	await _tap(main.recenter.get_global_rect().get_center())
+	await _wait(0.5)
+	check("Recenter hides again", not main.recenter.visible)

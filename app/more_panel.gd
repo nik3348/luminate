@@ -2,7 +2,6 @@ class_name MorePanel
 extends ScreenPanel
 ## Filming options, and what does not fit beside the main buttons.
 
-signal reset_pressed
 signal changed
 signal clips_pressed
 
@@ -23,45 +22,34 @@ var buttons := {}
 func _ready() -> void:
 	title = "More"
 	super()
-	var grey := Color(1, 1, 1, 0.14)
-	_add("countdown", grey, func() -> void:
+	_add("clips", ListRow.new("Clips and photos", "", "forward"), clips_pressed.emit)
+	_add("countdown", ListRow.new("Countdown"), func() -> void:
 		countdown = _next(COUNTDOWNS, countdown)
 		_change())
-	_add("limit", grey, func() -> void:
+	_add("limit", ListRow.new("Stop recording after"), func() -> void:
 		limit = _next(LIMITS, limit)
 		_change())
-	_add("hand_sign", grey, func() -> void:
+	_add("hand_sign", ListRow.new("Hand sign", "Hold up a V to start or stop recording"), func() -> void:
 		hand_sign = not hand_sign
 		_change())
-	var help := Label.new()
-	help.text = "Hand sign: hold up a V with two fingers for a second and a half to start or stop recording."
-	help.add_theme_font_size_override("font_size", 26)
-	help.modulate.a = 0.7
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rows.add_child(help)
-	_add("room_light", grey, func() -> void:
+	_add("room_light", ListRow.new("Match the room's light"), func() -> void:
 		room_light = not room_light
 		_change())
-	_add("clips", Color(0.2, 0.42, 0.85), clips_pressed.emit)
-	_add("reset", grey, func() -> void:
-		hide() # To show the result.
-		reset_pressed.emit())
 	buttons.close = close
 	show_values()
 
 
 func show_values() -> void:
-	buttons.countdown.text = "Countdown: %s" % _seconds(countdown)
-	buttons.limit.text = "Stop by itself: %s" % ("Off" if limit == 0 else "after %d s" % limit)
-	buttons.hand_sign.text = "Hand sign: %s" % ("On" if hand_sign else "Off")
-	buttons.room_light.text = "Match the room's light: %s" % ("On" if room_light else "Off")
-	buttons.clips.text = "My clips and photos"
-	buttons.reset.text = "Reset size and position"
+	buttons.countdown.show_value(_seconds(countdown), countdown > 0)
+	buttons.limit.show_value(_seconds(limit), limit > 0)
+	buttons.hand_sign.show_value("On" if hand_sign else "Off", hand_sign)
+	buttons.room_light.show_value("On" if room_light else "Off", room_light)
 
 
-func _add(name_: String, color_: Color, pressed: Callable) -> void:
-	buttons[name_] = _button("", color_, pressed)
-	rows.add_child(buttons[name_])
+func _add(name_: String, row: ListRow, pressed: Callable) -> void:
+	buttons[name_] = row
+	row.pressed.connect(pressed)
+	rows.add_child(row)
 
 
 func _change() -> void:

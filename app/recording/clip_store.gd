@@ -28,13 +28,17 @@ static func delete(uri: String) -> String:
 	return _plugin().deleteClip(uri)
 
 
-## Such as "27 Dec, 14:05 · 0:20".
+## Such as "27 Dec, 14:05".
 static func title(clip: Dictionary) -> String:
 	var bias: int = Time.get_time_zone_from_system().bias
 	var time := Time.get_datetime_dict_from_unix_time(int(clip.taken) + bias * 60)
+	return "%d %s, %02d:%02d" % [time.day, MONTHS[time.month - 1], time.hour, time.minute]
+
+
+## Such as "Video, 0:20".
+static func length(clip: Dictionary) -> String:
 	var seconds := roundi(clip.seconds)
-	return "%d %s, %02d:%02d · %s" % [time.day, MONTHS[time.month - 1], time.hour, time.minute,
-			"Photo" if clip.kind == "photo" else "%d:%02d" % [seconds / 60, seconds % 60]]
+	return "Photo" if clip.kind == "photo" else "Video, %d:%02d" % [seconds / 60, seconds % 60]
 
 
 static func _plugin() -> Object:

@@ -14,8 +14,8 @@ func _ready() -> void:
 	horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_theme_font_size_override("font_size", 260)
-	add_theme_constant_override("outline_size", 40)
-	add_theme_color_override("font_outline_color", Color.BLACK)
+	add_theme_constant_override("outline_size", 24)
+	add_theme_color_override("font_outline_color", Color(Look.NIGHT, 0.6))
 	hide()
 
 

@@ -52,6 +52,7 @@ printf '%s\n' \
 	"arms_test	$out/arms.png	$v" \
 	"recover	$files/portrait.jpg" \
 	"synthetic	$out/synthetic.png	$files/person.png" \
+	"shrug_test	$out/shrug.png	$files	$v" \
 	"delay_test" \
 	"light_test	$out/light.png	$files/person.png" \
 	"recorder" \

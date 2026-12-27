@@ -44,12 +44,17 @@ const MAX_LEAN := deg_to_rad(25)
 const BEND_IGNORED := deg_to_rad(10)
 ## How far a relaxed arm hangs down from horizontal.
 const HANG := deg_to_rad(70)
+## How far a full shrug raises the shoulders, in shoulder widths, and turns their bones at most.
+const SHRUG := 0.15
+const MAX_SHRUG := deg_to_rad(35)
 
 class Limb:
 	var upper_bone := -1
 	var lower_bone := -1
 	var hand_bone := -1
 	var side := 1.0 # 1 for left, -1 for right.
+	var shoulder_bone := -1 # Characters may lack it.
+	var shrug := 0.0 # How far a full shrug turns it.
 	var upper: Vector3
 	var lower: Vector3
 	var goal_upper: Vector3
@@ -98,6 +103,7 @@ var point_at := Callable()
 
 var _skeleton: Skeleton3D
 var legs: LegPose
+var shrug := Shrug.new()
 var _torso_bones: Array[int] = []
 var _limbs: Array[Limb] = []
 var _follow_torso := false
@@ -119,6 +125,7 @@ func _init(skeleton: Skeleton3D) -> void:
 		limb.hand_bone = skeleton.find_bone(side + "Hand")
 		if limb.upper_bone < 0 or limb.lower_bone < 0 or limb.hand_bone < 0:
 			continue
+		limb.shoulder_bone = skeleton.find_bone(side + "Shoulder")
 		limb.hand = HandPose.new(skeleton, side)
 		var middle := skeleton.find_bone(side + "MiddleProximal")
 		if middle >= 0:
@@ -128,12 +135,26 @@ func _init(skeleton: Skeleton3D) -> void:
 		limb.goal_upper = limb.upper
 		limb.goal_lower = limb.upper
 		_limbs.append(limb)
+	_measure_shoulders()
 	update(0.0)
+
+
+## Works out how far each shoulder bone turns to raise the shoulders by SHRUG.
+func _measure_shoulders() -> void:
+	if _limbs.size() < 2:
+		return
+	var at := func(bone: int) -> Vector3: return _skeleton.get_bone_global_rest(bone).origin
+	var width: float = at.call(_limbs[0].upper_bone).distance_to(at.call(_limbs[1].upper_bone))
+	for limb in _limbs:
+		if limb.shoulder_bone >= 0:
+			var length: float = at.call(limb.shoulder_bone).distance_to(at.call(limb.upper_bone))
+			limb.shrug = minf(asin(minf(SHRUG * width / maxf(length, 0.001), 1.0)), MAX_SHRUG)
 
 
 ## Takes a new result from the tracker. Null means no body was found.
 func follow(body: BodyTracker.Body) -> void:
 	legs.follow(body)
+	shrug.follow(body.neck if body else 0.0)
 	_follow_torso = body != null and follows(_follow_torso, body.shoulders_seen)
 	if _follow_torso:
 		var whole := legs.is_whole()
@@ -283,6 +304,10 @@ func update(delta: float, before_arms := Callable()) -> void:
 	_torso = _torso.slerp(_goal_torso if _follow_torso else Quaternion.IDENTITY, 1.0 - exp(-TORSO_SPEED * delta))
 	for i in _torso_bones.size():
 		turn_bone(_torso_bones[i], legs.turn.slerp(_torso, (i + 1.0) / _torso_bones.size()))
+	shrug.update(delta)
+	for limb in _limbs:
+		if limb.shoulder_bone >= 0:
+			turn_bone(limb.shoulder_bone, _torso * Quaternion(Vector3.BACK, limb.side * limb.shrug * shrug.lift))
 	if before_arms:
 		before_arms.call()
 	var blend := 1.0 - exp(-ARM_SPEED * delta)
@@ -314,6 +339,7 @@ func describe() -> String:
 	var parts := PackedStringArray()
 	for limb in _limbs:
 		parts.append("%s %d/3" % ["left" if limb.side > 0.0 else "right", int(limb.follow_upper) + int(limb.follow_lower) + int(limb.hand.weight > 0.5)])
+	parts.append("shrug %.1f" % shrug.lift)
 	return ", ".join(parts)
 
 

@@ -57,6 +57,9 @@ Eye direction, on each character and through both cameras (woman_hands.jpg is on
 MediaPipe's test photos):
     ./test.sh gaze_test /absolute/out.png /absolute/woman_hands.jpg [/absolute/a.vrm ...]
 
+Shrugging, on photos whose shoulders are moved up, and on each character:
+    ./test.sh shrug_test /absolute/out.png /absolute/photos [/absolute/a.vrm ...]
+
 Controls (simulated touches, fake cameras):
     ./test.sh controls_test /absolute/out.png
 A camera that goes silent, is slow, or gets stuck:
@@ -193,6 +196,17 @@ Characters (add, switch, remove, unusable files):
   the scores tremble little to 1.5 m, 4 times as much at 2 m and 12 times at 5 m.
 - It takes under 0.01 ms a frame on the computer.
 
+## Shrugging
+- `BodyTracker.Body.neck` is how far the ears are above the shoulders, in shoulder widths.
+  `shrug.gd` compares it with the user's relaxed posture, which it learns while filming, and
+  `body_pose.gd` turns the shoulder bones. Characters without those bones do not shrug.
+- The body model understates a shrug: on photos with raised shoulders it moved them about 80%
+  of the way at full height and a third up close. So the character's shrug is a
+  strength from 0 to 1, and is weaker up close (0.6 for 5 cm). The larger pose model was
+  not clearly better, and took 1.5 times as long.
+- It is off while the head looks down more than 25 degrees or the body is turned far, because
+  both change that distance too. Raising one shoulder still only leans the torso.
+
 ## Body tracking
 - `body_tracker.gd` runs MediaPipe's pose lite model (5.8 MB, Apache 2.0) on its
   own thread, on at most every second camera image. It shares `image_worker.gd`
@@ -207,8 +221,7 @@ Characters (add, switch, remove, unusable files):
 - An arm part counts only if its joints are inside the picture and the model is
   sure of them. Otherwise it relaxes: the model also guesses hidden joints.
 - The body model gives no reliable roll of the forearm, so until the hand itself is
-  found, a raised hand turns its palm to the camera. Leaning forwards and
-  shrugging are not tracked.
+  found, a raised hand turns its palm to the camera. Leaning forwards is not tracked.
 - Moving hands: the hand model loses a hand that is blurred, and the character's hand then
   stood still for up to 0.35 s. `body_pose.gd` now moves the last found hand along with the
   body model's wrist, compared at the time of the hand's picture. Also: hands are looked for
@@ -248,9 +261,10 @@ Characters (add, switch, remove, unusable files):
   59-60 fps, face 24-30, body 15 and hands 10 times a second.
 
 ## Not done or not checked yet
+- Shrugging by a real person: whether nodding or leaning forwards sets it off.
 - Eye direction on the phone, and with a VRM 1.0 character that has eye bones.
 - Speech and Flip in a real recording, the Android side of photos and of the clips page,
   and full-body shots of a moving person.
 - In Wide, the front camera sometimes gives 19-23 fps in place of 30; the cause is unknown.
-- Ideas: a shadow on the floor, replace the background, shrugging, set
+- Ideas: a shadow on the floor, replace the background, set
   expressions, an app icon, first-run help, a smaller app (118 MB), iOS.

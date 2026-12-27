@@ -18,6 +18,8 @@ const EYES := [2, 5]
 const EARS := [7, 8]
 ## The line from the ears to the nose points this far down on a level head.
 const NOSE_DROP := deg_to_rad(7)
+## Looking further down than this brings the ears closer to the shoulders, like a shrug.
+const LOOKS_DOWN := deg_to_rad(-25)
 
 class Arm:
 	## Directions along the upper arm and the forearm.
@@ -56,6 +58,8 @@ class Body:
 	var head_seen := 0.0
 	## A rough version of FaceTracker's head rotation.
 	var head_turn: Quaternion
+	## How far the ears are above the shoulders, in shoulder widths. 0 if that is not in view.
+	var neck := 0.0
 	## How much of the picture's height one metre covers at the body.
 	var scale: float
 	## The same, but in widths of the picture.
@@ -127,6 +131,8 @@ func _measure(body: Body, on_image: Array, in_space: Array) -> void:
 	var up := atan2(ahead.y, Vector2(ahead.x, ahead.z).length()) + NOSE_DROP
 	body.head_turn = Quaternion(Vector3.UP, atan2(-across.z, across.x)) * Quaternion(Vector3.RIGHT, -up) \
 			* Quaternion(Vector3.BACK, atan2(across.y, Vector2(across.x, across.z).length()))
+	if up > LOOKS_DOWN:
+		body.neck = _neck(on_image, in_space)
 	# Compare the same lines on the picture and in space: across the trunk, and
 	# down to the ankles if they are in view, so that the feet fit too.
 	var pairs := [[LEFT[0], RIGHT[0]], [LEFT[0], RIGHT_LEG[0]], [RIGHT[0], LEFT_LEG[0]]]
@@ -143,6 +149,23 @@ func _measure(body: Body, on_image: Array, in_space: Array) -> void:
 	body.height = eyes.distance_to(shoulders) + body.spine.length()
 	for leg in [LEFT_LEG, RIGHT_LEG]:
 		body.height += (at.call(leg[0]).distance_to(at.call(leg[1])) + at.call(leg[1]).distance_to(at.call(leg[2]))) / 2.0
+
+
+## From between the shoulders to between the ears, in shoulder widths, or 0 if not in view.
+func _neck(on_image: Array, in_space: Array) -> float:
+	for i: int in EARS + [LEFT[0], RIGHT[0]]:
+		if _seen(on_image[i]) < 0.5:
+			return 0.0
+	var at := func(i: int) -> Vector2: return in_widths(on_image[i], _aspect)
+	var across: Vector2 = at.call(LEFT[0]) - at.call(RIGHT[0])
+	var line := _point(in_space[LEFT[0]]) - _point(in_space[RIGHT[0]])
+	# Turning away makes the shoulders look narrower, but not the neck shorter.
+	var shown := Vector2(line.x, line.y).length() / maxf(line.length(), 0.01)
+	if shown < 0.6 or across.length() < 0.01:
+		return 0.0
+	var up: Vector2 = (at.call(LEFT[0]) + at.call(RIGHT[0]) - at.call(EARS[0]) - at.call(EARS[1])) / 2.0
+	# Square to the shoulders, so that leaning sideways changes nothing.
+	return absf(up.cross(across.normalized())) / across.length() * shown
 
 
 static func _leg(joints: Array, on_image: Array, in_space: Array) -> Leg:

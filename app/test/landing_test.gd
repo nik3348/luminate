@@ -1,4 +1,4 @@
-extends Node
+extends "res://test/base_test.gd"
 ## Checks that a character's hands are drawn over the user's hands, for a person
 ## of ordinary size in front of the camera:
 ##   godot --path app res://test/landing_test.tscn -- /absolute/out.png [a.vrm ...]
@@ -13,7 +13,6 @@ const SPOTS := [
 	["out", Vector3(0.24, -0.1, 0.1), Vector3(0.36, 0.09, 0.18)],
 	["above the head", Vector3(0.17, 0.2, 0.1), Vector3(0.1, 0.43, 0.13)],
 ]
-var failures := 0
 
 
 func _ready() -> void:
@@ -46,12 +45,12 @@ func _ready() -> void:
 				var bone := view.skeleton.find_bone(side + "MiddleProximal")
 				var got: Vector2 = view._camera.unproject_position(view.skeleton.global_transform * view.skeleton.get_bone_global_pose(bone).origin)
 				var off := (got - wanted) / centimetres
-				_expect("%s, %s, %s: %.1f cm to the side, %.1f cm %s" % [name, spot[0], side, off.x, absf(off.y), "too low" if off.y > 0.0 else "too high"] + (", arm at full stretch" if _is_straight(view.skeleton, side) else ""), off.length() < 2.0 or _is_straight(view.skeleton, side))
+				check("%s, %s, %s: %.1f cm to the side, %.1f cm %s" % [name, spot[0], side, off.x, absf(off.y), "too low" if off.y > 0.0 else "too high"] + (", arm at full stretch" if _is_straight(view.skeleton, side) else ""), off.length() < 2.0 or _is_straight(view.skeleton, side))
 				if spot[0] == "in front of the chest" or spot[0] == "low":
 					var arm := view.body_pose._limbs[0]
 					var length := view.skeleton.get_bone_global_rest(arm.upper_bone).origin.distance_to(view.skeleton.get_bone_global_rest(arm.hand_bone).origin)
 					var depth := _depth(view, side) / length
-					_expect("%s, %s, %s: the hand is %.2f arm lengths in front" % [name, spot[0], side, depth], depth > 0.3)
+					check("%s, %s, %s: the hand is %.2f arm lengths in front" % [name, spot[0], side, depth], depth > 0.3)
 				shot.convert(Image.FORMAT_RGBA8)
 				shot.fill_rect(Rect2i(Vector2i(wanted * Vector2(shot.get_size()) / view.size) - Vector2i(7, 7), Vector2i(14, 14)), Color.RED)
 			shot.resize(270, 603)
@@ -62,8 +61,7 @@ func _ready() -> void:
 		_past_shoulder(view, name)
 		view.free()
 	sheet.save_png(args[0])
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 ## Some characters' arms are too short to get there.
@@ -94,7 +92,7 @@ func _past_shoulder(view: AvatarView, name: String) -> void:
 				worst = maxf(worst, maxf(now[0].angle_to(before[0]), now[1].angle_to(before[1])))
 			before = now
 	view.body_pose.point_at = real
-	_expect("%s: no jump as a hand passes the shoulder, %.0f degrees" % [name, rad_to_deg(worst)], worst < deg_to_rad(12))
+	check("%s: no jump as a hand passes the shoulder, %.0f degrees" % [name, rad_to_deg(worst)], worst < deg_to_rad(12))
 
 
 ## Dragging fits the head and body. The hands stay on the user's, unless the
@@ -116,8 +114,8 @@ func _dragged(view: AvatarView, name: String) -> void:
 		straight[distance] = _is_straight(view.skeleton, "Left")
 		off[distance] = (got.y - PICTURE.position.y - hands[0].knuckle.y * PICTURE.size.x) / _centimetre()
 	view.nudge = Vector2.ZERO
-	_expect("%s: dragged 17 cm up, the hand is %.1f cm lower than the user's" % [name, off[-17.0]] + (", arm at full stretch" if straight[-17.0] else ""), absf(off[-17.0]) < 2.0 or straight[-17.0])
-	_expect("%s: dragged 60 cm down, the hand goes along, %.0f cm" % [name, off[60.0]], off[60.0] > 50.0)
+	check("%s: dragged 17 cm up, the hand is %.1f cm lower than the user's" % [name, off[-17.0]] + (", arm at full stretch" if straight[-17.0] else ""), absf(off[-17.0]) < 2.0 or straight[-17.0])
+	check("%s: dragged 60 cm down, the hand goes along, %.0f cm" % [name, off[60.0]], off[60.0] > 50.0)
 
 
 ## Moves the hands from spot to spot, one second each, with tracking's small errors.
@@ -149,7 +147,7 @@ func _smoothness(view: AvatarView, name: String) -> void:
 					fastest = line.angle_to(before[bone])
 					where = "%s, %s to %s" % [bone, from[0], to[0]]
 			before[bone] = line
-	_expect("%s: arms move without jumps, at most %.0f degrees in a frame (%s)" % [name, rad_to_deg(fastest), where], fastest < deg_to_rad(12))
+	check("%s: arms move without jumps, at most %.0f degrees in a frame (%s)" % [name, rad_to_deg(fastest), where], fastest < deg_to_rad(12))
 
 
 ## A hand that comes towards the camera grows, as the user's does. The face stays.
@@ -189,10 +187,10 @@ func _nearer(view: AvatarView, name: String, out: String) -> void:
 	var grown: float = sizes[3] / sizes[0]
 	var straight := _is_straight(view.skeleton, "Left")
 	var spot_off: float = view._camera.unproject_position(view.skeleton.global_transform * view.skeleton.get_bone_global_pose(view.skeleton.find_bone("LeftMiddleProximal")).origin).distance_to(last) / _centimetre()
-	_expect("%s: and stays over the user's, %.1f cm off" % [name, spot_off], spot_off < 2.5)
-	_expect("%s: 30 cm nearer, the user's hand grows 1.77 times and the character's %.2f" % [name, grown] + (", arm at full stretch" if straight else ""), (grown > 1.4 or straight) and grown < 2.1)
-	_expect("%s: every step brings it closer, %s" % [name, depths.map(func(d: float) -> float: return snappedf(d, 0.01))], depths[0] < depths[1] and depths[1] < depths[2] and (depths[2] < depths[3] or straight))
-	_expect("%s: the face stays where it is" % name, eyes[0].distance_to(eyes[3]) < 1.0)
+	check("%s: and stays over the user's, %.1f cm off" % [name, spot_off], spot_off < 2.5)
+	check("%s: 30 cm nearer, the user's hand grows 1.77 times and the character's %.2f" % [name, grown] + (", arm at full stretch" if straight else ""), (grown > 1.4 or straight) and grown < 2.1)
+	check("%s: every step brings it closer, %s" % [name, depths.map(func(d: float) -> float: return snappedf(d, 0.01))], depths[0] < depths[1] and depths[1] < depths[2] and (depths[2] < depths[3] or straight))
+	check("%s: the face stays where it is" % name, eyes[0].distance_to(eyes[3]) < 1.0)
 
 
 ## Pixels in a centimetre at the person.
@@ -253,11 +251,3 @@ func _hand(arm: BodyTracker.Arm, is_left: bool, metre: float) -> HandTracker.Han
 func _depth(view: AvatarView, side: String) -> float:
 	var at := func(bone: String) -> float: return view.skeleton.get_bone_global_pose(view.skeleton.find_bone(bone)).origin.z
 	return at.call(side + "Hand") - at.call(side + "UpperArm")
-
-
-func _expect(what: String, ok: bool) -> void:
-	if not ok:
-		print("BAD  ", what)
-		failures += 1
-	else:
-		print("ok   ", what)

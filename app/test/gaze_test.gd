@@ -16,8 +16,7 @@ func _ready() -> void:
 	_limits()
 	await _characters()
 	await _cameras()
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 ## Scores as MediaPipe gives them for eyes that look `way`.

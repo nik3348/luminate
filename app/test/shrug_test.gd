@@ -13,8 +13,7 @@ func _ready() -> void:
 	_strength()
 	await _characters()
 	await _photos()
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 func _run(shrug: Shrug, neck: float, seconds: float, noise := 0.0) -> float:

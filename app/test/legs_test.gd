@@ -1,4 +1,4 @@
-extends Node
+extends "res://test/base_test.gd"
 ## Gives characters known leg poses and checks where their bones point:
 ##   godot --path app res://test/legs_test.tscn -- /absolute/out.png [a.vrm ...]
 
@@ -10,7 +10,6 @@ const POSES := [
 	["knee up", Vector3(0.1, 0.1, 1), Vector3(0, -1, 0), Vector3(0, -1, 0), Vector3(0, -1, 0)],
 	["kick right", Vector3(0, -1, 0), Vector3(0, -1, 0), Vector3(-0.9, -0.4, 0.2), Vector3(-0.9, -0.4, 0.2)],
 ]
-var failures := 0
 
 
 func _ready() -> void:
@@ -59,8 +58,7 @@ func _ready() -> void:
 		view.free()
 		await _size(path)
 	sheet.save_png(args[0])
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 ## Up close, a character is as tall as a person, or smaller if its eyes are wide apart.
@@ -160,9 +158,3 @@ func _bone_direction(skeleton: Skeleton3D, from: String, to: String) -> Vector3:
 	var a := skeleton.get_bone_global_pose(skeleton.find_bone(from)).origin
 	var b := skeleton.get_bone_global_pose(skeleton.find_bone(to)).origin
 	return (b - a).normalized()
-
-
-func check(what: String, ok: bool) -> void:
-	if not ok:
-		print("BAD  ", what)
-		failures += 1

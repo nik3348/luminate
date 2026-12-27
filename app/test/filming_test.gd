@@ -28,8 +28,7 @@ func _ready() -> void:
 	main.camera_view.feed.feed_is_active = false
 	main.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://settings.cfg"))
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 ## A camera that stays silent is opened again, which would disturb the tests.

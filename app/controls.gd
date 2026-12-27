@@ -81,7 +81,6 @@ func _ready() -> void:
 			button.add_theme_color_override("font_pressed_color", Look.LAMP)
 		button.text = item[1]
 		button.size_flags_horizontal = SIZE_EXPAND_FILL
-		button.size_flags_stretch_ratio = 1.0
 		button.custom_minimum_size.x = 120 # All the same, so that Record is in the middle.
 		button.pressed.connect(item[2].emit)
 		row.add_child(button)

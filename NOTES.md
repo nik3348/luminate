@@ -12,14 +12,13 @@ over their head, following their face. No accounts, uploads or character shop.
   of `list_row.gd`. Deleting always takes two taps.
 - `recorder_plugin/`: Java source of the Android recorder add-on. `build.sh`
   compiles it (no Gradle project of its own) into `app/addons/lumi_recorder/`.
-- `hello/`, `camera_test/`: small standalone checks from milestones 1 and 2.
 - Characters are added through the app and copied to `user://characters/`. The CC BY sample in `app/sample/` is always available.
 
 ## Build and run
     ./fetch_deps.sh                # once per checkout: GDMP and the tracking models
     ./phone.sh connect IP:PORT     # port from the Wireless debugging screen
     ./phone.sh app                 # build, install, launch, show the log
-    ./phone.sh logs app 10         # log of the running app, plus 10 s more
+    ./phone.sh logs 10             # log of the running app, plus 10 s more
     ./phone.sh clip                # copy the newest recording to build/clips/
     ./check_clip.sh FILE           # its format, frame rate, gaps and sound timing
 
@@ -121,7 +120,7 @@ Characters (add, switch, remove, unusable files):
   not offer the ultra-wide lens to the app. An open camera refuses a new format, so
   `_swap()` closes it first. Speed and a recording in wide are not checked yet.
 - The statistics are no longer on screen, but still in the log every second:
-  `./phone.sh logs app 10`.
+  `./phone.sh logs 10`.
 - Android does not know the .vrm type, so its picker shows all files and the app
   checks the chosen one itself.
 - The character is drawn in a transparent SubViewport above the camera.

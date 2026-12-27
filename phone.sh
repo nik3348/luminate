@@ -3,13 +3,14 @@
 #   ./phone.sh connect [IP:PORT]        connect, and remember the address
 #   ./phone.sh app                      build, install, launch, 15 s of log
 #   ./phone.sh update                   test and build app at once; install only if both work
-#   ./phone.sh install app              the same without building
-#   ./phone.sh logs app [SECONDS]       recent log, then SECONDS more (default 0)
+#   ./phone.sh install                  the same without building
+#   ./phone.sh logs [SECONDS]           recent log, then SECONDS more (default 0)
 #   ./phone.sh clip [COUNT]             copy the newest recordings (default 1) to build/clips/
-# "app" can also be "hello" or "camera_test". A USB phone is preferred to Wi-Fi.
+# A USB phone is preferred to Wi-Fi.
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
 saved="$root/build/phone_address" # build/ is ignored by Git.
+package=dev.lumi.app
 adb="${ADB:-$HOME/.local/bin/adb}"
 
 die() { echo "$*" >&2; exit 1; }
@@ -35,21 +36,11 @@ restarts: ./phone.sh connect IP:PORT (from the main Wireless debugging screen)"
 	echo "Phone connected at $serial."
 }
 
-pick() {
-	name="${1:-}"
-	case "$name" in
-		app) package=dev.lumi.app ;;
-		hello) package=dev.lumi.hello ;;
-		camera_test) package=dev.lumi.cameratest ;;
-		*) die "Expected app, hello or camera_test, not '$name'." ;;
-	esac
-}
-
 pid_of() { phone 5 shell pidof "$package" 2>/dev/null | tr -d '\r' || true; }
 
 install_and_launch() {
-	[ -s "$root/build/$name.apk" ] || die "build/$name.apk is missing. Build it first."
-	phone 300 install -r "$root/build/$name.apk" | tail -1
+	[ -s "$root/build/app.apk" ] || die "build/app.apk is missing. Build it first."
+	phone 300 install -r "$root/build/app.apk" | tail -1
 	phone 15 shell am start -S -W -n "$package/com.godot.game.GodotAppLauncher" | grep -E 'Status|Error' || true
 }
 
@@ -88,11 +79,11 @@ update() {
 	timeout 90 "${GODOT:-$HOME/.local/bin/godot}" --headless --path "$root/app" --import > "$root/build/import.log" 2>&1 || true
 	if [ "$(nproc)" -le 4 ]; then # Together they would make the tests run out of time.
 		"$root/test_all.sh" 1 || tests=$?
-		"$root/build.sh" app > "$root/build/app.log" 2>&1 || build=$?
+		"$root/build.sh" > "$root/build/app.log" 2>&1 || build=$?
 	else
 		"$root/test_all.sh" 2 & # The build needs memory too.
 		tester=$!
-		"$root/build.sh" app > "$root/build/app.log" 2>&1 || build=$?
+		"$root/build.sh" > "$root/build/app.log" 2>&1 || build=$?
 		wait "$tester" || tests=$?
 	fi
 	[ "$build" = 0 ] || { grep -E 'error:|FAILED' "$root/build/app.log" | tail -20; die "Build failed, nothing installed. Full log: build/app.log"; }
@@ -102,20 +93,19 @@ update() {
 }
 
 case "${1:-}" in
-	update) pick app; connect; update ;;
+	update) connect; update ;;
 	connect) connect "${2:-}" ;;
-	install) pick "${2:-}"; connect; install_and_launch; logs 15 ;;
-	logs) pick "${2:-}"; connect; logs "${3:-0}" ;;
+	install) connect; install_and_launch; logs 15 ;;
+	logs) connect; logs "${2:-0}" ;;
 	clip) connect; clip "${2:-1}" ;;
-	app | hello | camera_test)
-		pick "$1"
+	app)
 		connect # Before the build, so a missing phone fails at once.
 		mkdir -p "$root/build"
-		if ! "$root/build.sh" "$name" > "$root/build/$name.log" 2>&1; then
-			grep -E 'ERROR|error:|FAILED' "$root/build/$name.log" | tail -20 || true
-			die "Build failed. Full log: build/$name.log"
+		if ! "$root/build.sh" > "$root/build/app.log" 2>&1; then
+			grep -E 'ERROR|error:|FAILED' "$root/build/app.log" | tail -20 || true
+			die "Build failed. Full log: build/app.log"
 		fi
-		echo "Built build/$name.apk"
+		echo "Built build/app.apk"
 		connect # Godot may have stopped adb when it exited.
 		install_and_launch
 		logs 15

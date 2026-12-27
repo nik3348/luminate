@@ -1,23 +1,15 @@
-extends Node
+extends "res://test/base_test.gd"
 ## Whether the character takes on the room's light. Writes a picture of a photo in four
 ## kinds of light, with the character in front of it:
 ##   godot --path app res://test/light_test.tscn -- /absolute/out.png /absolute/photo.png
 
 const LIGHTS := {"day": Color.WHITE, "dim": Color(0.35, 0.35, 0.35), "warm": Color(1.0, 0.78, 0.55), "cold": Color(0.6, 0.75, 1.0)}
 
-var failures := 0
-
-
-func check(what: String, ok: bool) -> void:
-	print("ok   " if ok else "BAD  ", what)
-	failures += int(not ok)
-
 
 func _ready() -> void:
 	_measures()
 	await _character()
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 ## A room with a wall of one colour, a dark floor, and a person in the middle.

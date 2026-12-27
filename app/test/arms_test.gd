@@ -1,4 +1,4 @@
-extends Node
+extends "res://test/base_test.gd"
 ## Gives characters known arm poses and checks where their bones point:
 ##   godot --path app res://test/arms_test.tscn -- /absolute/out.png [a.vrm ...]
 
@@ -12,7 +12,6 @@ const POSES := [
 	["forward", Vector3(0, -0.5, 0.87), Vector3(0, 0, 1)],
 	["crossed", Vector3(0.2, -0.9, 0.35), Vector3(-0.9, 0.2, 0.35)],
 ]
-var failures := 0
 
 
 func _ready() -> void:
@@ -58,8 +57,7 @@ func _ready() -> void:
 		_check(skeleton, "relaxes when nobody is seen", "LeftUpperArm", "LeftLowerArm", Vector3(cos(BodyPose.HANG), -sin(BodyPose.HANG), 0))
 		view.free()
 	sheet.save_png(args[0])
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 ## Up close, elbows are often outside the picture while the hands are in it.
@@ -81,12 +79,12 @@ func _without_elbow(skeleton: Skeleton3D) -> void:
 			var got := Vector2((wrist - shoulder).x * outwards, (wrist - shoulder).y) * size
 			var wanted: Vector2 = spot[1].limit_length(0.53)
 			var off := got.distance_to(wanted) / 0.36
-			_expect("%s %s: the wrist is %.2f shoulder widths from the user's" % [side, spot[0], off], off < 0.25)
+			check("%s %s: the wrist is %.2f shoulder widths from the user's" % [side, spot[0], off], off < 0.25)
 			if spot[1].x < 0.2:
 				var along := (elbow - shoulder).dot((wrist - shoulder).normalized())
-				_expect("%s %s: the elbow is not above the arm's line" % [side, spot[0]], elbow.y <= (shoulder + (wrist - shoulder).normalized() * along).y + 0.001)
+				check("%s %s: the elbow is not above the arm's line" % [side, spot[0]], elbow.y <= (shoulder + (wrist - shoulder).normalized() * along).y + 0.001)
 			if spot[0] == "on the chest":
-				_expect("%s: the hand is in front of the body, not in it, %.2f m" % [side, wrist.z * size], wrist.z * size > 0.1)
+				check("%s: the hand is in front of the body, not in it, %.2f m" % [side, wrist.z * size], wrist.z * size > 0.1)
 	# Moving slowly must not make the elbow jump.
 	var before: Array[Vector3] = []
 	var jump := 0.0
@@ -95,7 +93,7 @@ func _without_elbow(skeleton: Skeleton3D) -> void:
 		if before:
 			jump = maxf(jump, maxf(now[0].angle_to(before[0]), now[1].angle_to(before[1])))
 		before = now
-	_expect("the elbow moves smoothly, at most %.0f degrees per degree" % rad_to_deg(jump), jump < deg_to_rad(6))
+	check("the elbow moves smoothly, at most %.0f degrees per degree" % rad_to_deg(jump), jump < deg_to_rad(6))
 	# Tracking misses arms now and then.
 	var body := _seen_without_elbow(Vector2(0.1, 0.15))
 	_settle(pose, body)
@@ -105,7 +103,7 @@ func _without_elbow(skeleton: Skeleton3D) -> void:
 	for i in 24:
 		pose.update(1.0 / 60.0)
 	var drift := rad_to_deg(held.angle_to(skeleton.get_bone_global_pose(bone).basis.get_rotation_quaternion()))
-	_expect("a gap of 0.4 s does not drop the arm, %.0f degrees" % drift, drift < 5.0)
+	check("a gap of 0.4 s does not drop the arm, %.0f degrees" % drift, drift < 5.0)
 	for i in 66:
 		pose.update(1.0 / 60.0)
 	_check(skeleton, "hangs after 1.5 s", "LeftUpperArm", "LeftLowerArm", Vector3(cos(BodyPose.HANG), -sin(BodyPose.HANG), 0))
@@ -127,12 +125,6 @@ func _seen_without_elbow(wrist: Vector2) -> BodyTracker.Body:
 		else:
 			body.right = arm
 	return body
-
-
-func _expect(what: String, ok: bool) -> void:
-	if not ok:
-		print("BAD  ", what)
-		failures += 1
 
 
 func _arm(pose: Array, side: float) -> BodyTracker.Arm:

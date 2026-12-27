@@ -13,8 +13,7 @@ func _ready() -> void:
 	await _silence(main, y, cbcr)
 	main.camera_view.feed.feed_is_active = false
 	main.free()
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 ## A phone that cannot keep up gets a smaller picture, but never during a recording.

@@ -7,8 +7,8 @@ before starting, and update it when a milestone or decision changes.
 ## Commands
 - `./fetch_deps.sh`: once per checkout, downloads the face tracking plugin and model.
 - `./phone.sh app`: build, install, launch and show the log. Use this instead of
-  raw adb. Also `connect IP:PORT`, `install app` and `logs app [SECONDS]`.
-- `./build.sh app`: build only.
+  raw adb. Also `connect IP:PORT`, `install` and `logs [SECONDS]`.
+- `./build.sh`: build only.
 - `./test.sh NAME [arguments]`: desktop tests (listed in NOTES.md). Always use this:
   it keeps the window out of the way of other work.
 

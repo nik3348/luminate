@@ -85,8 +85,7 @@ func _ready() -> void:
 	check("wide survives a restart, %s" % main.camera_view.feed.chosen, main.camera_view.feed.chosen == "1440x1080" and main.controls.wide.button_pressed)
 	check("the smallest size survives a restart, %.2f" % main.avatar_view.size_factor, main.avatar_view.size_factor == 0.5)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://settings.cfg"))
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 ## The character has one place up close and another in full-body shots.

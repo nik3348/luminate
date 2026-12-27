@@ -1,11 +1,10 @@
-extends Node
+extends "res://test/base_test.gd"
 ## Copies hand signs from photos onto characters. The photos are MediaPipe's own
 ## samples, from https://storage.googleapis.com/mediapipe-assets/ :
 ##   godot --path app res://test/hands_test.tscn -- /absolute/out.png /folder/of/photos [a.vrm ...]
 
 ## Photo, then which fingers are straight, from index to little.
 const SIGNS := [["fist", ""], ["thumb_up", ""], ["victory", "Index Middle"], ["pointing_up", "Index"]]
-var failures := 0
 
 
 func _ready() -> void:
@@ -94,8 +93,7 @@ func _ready() -> void:
 			sheet.blit_rect(image, Rect2i(Vector2i.ZERO, size), Vector2i(column * size.x, row * size.y))
 		view.free()
 	sheet.save_png(args[0])
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 ## The body model can be wrong about a wrist while it sounds certain.
@@ -159,9 +157,3 @@ func _without_elbow(skeleton: Skeleton3D, shots: Array) -> void:
 				check("%s is followed without an elbow or wrist" % shot[0], limb.hand.weight == 1.0 and limb.weight_lower == 1.0)
 			else:
 				check("%s is not given to the other arm" % shot[0], limb.hand.weight == 0.0 and limb.weight_upper == 0.0)
-
-
-func check(what: String, ok: bool) -> void:
-	if not ok:
-		print("BAD  ", what)
-		failures += 1

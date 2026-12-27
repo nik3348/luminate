@@ -24,7 +24,7 @@ explains these. The scripts look for Godot at `~/.local/bin/godot`, or where `GO
 
 ```bash
 ./fetch_deps.sh                # once: tracking plugin and models
-./build.sh app                 # makes build/app.apk
+./build.sh                     # makes build/app.apk
 ./phone.sh connect IP:PORT     # from the phone's Wireless debugging screen
 ./phone.sh app                 # build, install, launch, show the log
 ```

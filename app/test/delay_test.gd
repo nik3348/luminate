@@ -1,4 +1,4 @@
-extends Node
+extends "res://test/base_test.gd"
 ## How late the character's hand is when the user's moves fast, with the tracking's real
 ## rhythm: the hand model answers late and loses a fast hand, the body model does not.
 ##   godot --path app res://test/delay_test.tscn
@@ -8,13 +8,6 @@ const HAND_TIME := 0.040 # How long each model takes.
 const BODY_TIME := 0.025
 const BLUR := 0.9 # Picture widths a second at which the hand model loses a hand.
 const OFFSET := Vector2(0.04, 0.05) # The two models never agree exactly.
-
-var failures := 0
-
-
-func check(what: String, ok: bool) -> void:
-	print("%s  %s" % ["ok " if ok else "BAD", what])
-	failures += int(not ok)
 
 
 func _ready() -> void:
@@ -49,8 +42,7 @@ func _ready() -> void:
 		if sample[0] > 1.0:
 			wild = maxf(wild, sample[1].distance_to(still.call(0.0)))
 	check("a wrist that jumps elsewhere is not believed, %.3f off" % wild, wild < 0.02)
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 ## Average time by which the hand follows the path, as the area between the two.

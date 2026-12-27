@@ -1,9 +1,7 @@
-extends Node
+extends "res://test/base_test.gd"
 ## Adds, switches and removes characters, and feeds in unusable files:
 ##   godot --path app res://test/characters_test.tscn -- /absolute/out.png a.vrm b.vrm ...
 ## Clears the desktop's saved settings and characters.
-
-var failures := 0
 
 
 func _ready() -> void:
@@ -73,19 +71,13 @@ func _ready() -> void:
 	main.free()
 	_clear()
 	DirAccess.remove_absolute("user://bad.vrm")
-	print("PASS" if failures == 0 else "FAIL: %d" % failures)
-	get_tree().quit(failures)
+	finish()
 
 
 func _clear() -> void:
 	DirAccess.remove_absolute("user://settings.cfg")
 	for path in CharacterStore.list():
 		CharacterStore.remove(path)
-
-
-func check(what: String, ok: bool) -> void:
-	print("ok   " if ok else "BAD  ", what)
-	failures += int(not ok)
 
 
 func _launch() -> Control:
@@ -95,8 +87,3 @@ func _launch() -> Control:
 	while main._loader or main.settings.get_value("avatar", "loading", "") != "":
 		await _frames(1)
 	return main
-
-
-func _frames(count: int) -> void:
-	for i in count:
-		await get_tree().process_frame

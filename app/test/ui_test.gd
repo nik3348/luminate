@@ -1,4 +1,4 @@
-extends Node
+extends "res://test/base_test.gd"
 ## What the tests of the app's screen share: two fake cameras, and simulated touches.
 
 class FakeFeed extends CameraFeed:
@@ -21,8 +21,6 @@ class FakeFeed extends CameraFeed:
 		if feed_is_active:
 			chosen += " while open" # Real cameras refuse that.
 		return true
-
-var failures := 0
 
 
 func _set_up() -> void:
@@ -47,11 +45,6 @@ func _until(is_true: Callable) -> void:
 
 func _wait(seconds: float) -> void:
 	await get_tree().create_timer(seconds).timeout
-
-
-func check(what: String, ok: bool) -> void:
-	print("ok   " if ok else "BAD  ", what)
-	failures += int(not ok)
 
 
 func _launch() -> Control:
@@ -100,8 +93,3 @@ func _button(at: Vector2, pressed: bool) -> void:
 	event.pressed = pressed
 	get_viewport().push_input(event, true)
 	await _frames(2)
-
-
-func _frames(count: int) -> void:
-	for i in count:
-		await get_tree().process_frame

@@ -35,6 +35,13 @@ const FACE_HOLD := 0.3
 ## How fast the character changes between fitting the face and the whole body.
 const FIT_SPEED := 1.2
 const LIGHT_SPEED := 2.0
+## With neither a face nor a body in the picture for this many seconds, the character fades
+## out, in so many seconds, and comes back faster.
+const ALONE := 1.0
+const FADE_OUT := 0.3
+const FADE_IN := 0.15
+## A character that was just chosen shows itself for this long, also when nobody is there.
+const SHOWCASE := 3.0
 
 ## The user's own adjustments. `nudge` is in centimetres at the user's face, so
 ## it keeps its place on them as they move closer or further away. Full-body shots
@@ -53,6 +60,7 @@ var model: Node3D
 var skeleton: Skeleton3D
 var expressions: Expressions
 var gaze: Gaze
+var brows := Brows.new()
 var body_pose: BodyPose
 var _viewport := SubViewport.new()
 var _camera := Camera3D.new()
@@ -61,6 +69,10 @@ var _eyes := Vector3.ZERO # Midpoint between the eyes at rest, from the head bon
 var _eye_gap := 0.06
 var _scores := {}
 var _face_age := INF
+# What tracking said last. Before it says anything, someone may be there.
+var _no_face := false
+var _no_body := false
+var _alone := 0.0 # For how many seconds nobody has been there.
 var _distance := 0.0 # Of the user's face, in centimetres.
 # Metres of the character's world that the screen covers when it is as tall as the
 # user, and how far that is used instead of fitting the face.
@@ -129,6 +141,7 @@ func show_model(new_model: Node3D) -> bool:
 	_find_eyes()
 	body_pose = BodyPose.new(skeleton)
 	body_pose.point_at = _point_at
+	_alone = ALONE - SHOWCASE
 	var foot := skeleton.find_bone("LeftFoot")
 	if foot >= 0:
 		_height = absf(skeleton.get_bone_global_rest(_head).origin.y + _eyes.y - skeleton.get_bone_global_rest(foot).origin.y)
@@ -139,8 +152,9 @@ func show_model(new_model: Node3D) -> bool:
 
 ## Follows a tracked face. `image_rect` is where the camera image is on screen.
 ## With no face, the body places the head. With no body either, the character
-## holds its last pose with a neutral expression.
+## holds its last pose with a neutral expression, and soon leaves.
 func follow(face: FaceTracker.Face, image_rect: Rect2) -> void:
+	_no_face = face == null
 	if face == null or image_rect.size.y <= 0.0:
 		return
 	_face_age = 0.0
@@ -179,6 +193,7 @@ func _aim_head() -> void:
 
 ## Follows a tracked body. Null means that none was found.
 func follow_body(body: BodyTracker.Body, image_rect: Rect2) -> void:
+	_no_body = body == null or not body.is_seen()
 	if body_pose == null:
 		return
 	body_pose.follow(body)
@@ -235,9 +250,24 @@ func _keep_inside(wanted: Vector2) -> Vector2:
 	return ((_screen + wanted * centimetre).clamp(picture.position, picture.end) - _screen) / centimetre
 
 
+## Fades the character out when nobody is there, and in again. Not with `modulate`, which is
+## the light's.
+func _come_and_go(delta: float) -> void:
+	_alone = _alone + delta if _no_face and _no_body else 0.0
+	var here := _alone < ALONE
+	if not visible and here and shown_ms and _heads and _heads[0].ms > shown_ms:
+		return # Tracking is ahead of the picture on screen, where nobody is yet.
+	self_modulate.a = move_toward(self_modulate.a, float(here), delta / (FADE_IN if here else FADE_OUT))
+	if visible and self_modulate.a == 0.0:
+		_heads.clear() # Or it would come back on its way from there.
+	visible = self_modulate.a > 0.0 # Hidden, it is not drawn at all.
+
+
 func _process(delta: float) -> void:
 	if model == null:
 		return
+	var was_away := not visible
+	_come_and_go(delta)
 	# Tints the drawn layer, because some materials ignore lights.
 	modulate = modulate.lerp(light, 1.0 - exp(-LIGHT_SPEED * delta))
 	_aim_head()
@@ -245,14 +275,16 @@ func _process(delta: float) -> void:
 	_face_age += delta
 	if _face_age > FACE_HOLD:
 		_scores = {}
-	var blend := 1.0 - exp(-POSE_SPEED * delta)
-	_fit = lerpf(_fit, _goal_fit, 1.0 - exp(-5.0 * delta))
-	_fit_weight = move_toward(_fit_weight, float(body_pose.legs.is_whole()), FIT_SPEED * delta)
+	var blend := 1.0 if was_away else 1.0 - exp(-POSE_SPEED * delta)
+	_fit = lerpf(_fit, _goal_fit, 1.0 if was_away else 1.0 - exp(-5.0 * delta))
+	_fit_weight = move_toward(_fit_weight, float(body_pose.legs.is_whole()), 1.0 if was_away else FIT_SPEED * delta)
 	_screen = _screen.lerp(_goal_screen, blend)
 	_span = lerpf(_span, _goal_span, blend)
 	_turn = _turn.slerp(_goal_turn, blend)
 	gaze.update(_scores, _distance, delta)
-	expressions.update(_scores, delta, gaze.look)
+	var sure := 1.0 - smoothstep(Gaze.SURE, Gaze.UNSURE, _distance)
+	brows.update(_scores, sure, delta)
+	expressions.update(_scores, delta, gaze.look, brows.lift, sure)
 	body_pose.update(delta, _place) # The arms need to know where everything is drawn.
 
 

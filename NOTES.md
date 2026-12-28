@@ -31,11 +31,20 @@ characters from `build/test_files/` (not in Git). `./fetch_test_files.sh` downlo
 
 Desktop render check with a fake camera (writes a screenshot):
     ./test.sh synthetic /absolute/out.png [photo] [jawOpen=1 ...]
+The character leaves when nobody is in the picture:
+    ./test.sh nobody_test /absolute/photos /absolute/picture_without_people.jpg
+
 Tracking loses and refinds a face:
     ./test.sh recover /absolute/photo.jpg
 
 Arm poses (checks where the bones point, and writes a picture of each pose):
     ./test.sh arms_test /absolute/out.png [/absolute/a.vrm ...]
+
+Hands behind the back, from the front, the side, behind and turned:
+    ./test.sh behind_test /absolute/out.png [/absolute/a.vrm ...]
+
+Eyebrows, wide eyes and a frown (scores as measured on photos, and a picture of each):
+    ./test.sh faces_test /absolute/out.png [/absolute/a.vrm ...]
 
 Leg poses, in the same way:
     ./test.sh legs_test /absolute/out.png [/absolute/a.vrm ...]
@@ -276,6 +285,41 @@ Characters (add, switch, remove, unusable files):
   away. And the character is seen from the user's own distance, 45 cm at least, with the lens
   centred on the camera picture. A hand 30 cm nearer grows 1.7 times, like the user's (1.8);
   before, not at all. Arms that are too short come as close as they can over the user's hand.
+- Hands behind the back: the body model is sure of such wrists and puts them in front, so its
+  depth does not help. `body_pose.gd` goes by a hand that was looked for in vain 4 times, about
+  0.4 s, on an arm that looks like it: wrist at the edge of the trunk, elbow outside it, short
+  forearm, and the other wrist not across the chest. The limits come from Auckland Museum
+  portraits on Wikimedia Commons: all 13 were recognised, mirrored too, and none of 11 photos
+  of other poses. Without the waist in the picture it is often missed, and the arm hangs.
+- The hand then goes to a fixed place behind the waist, round the side of the body, in about
+  0.8 s in all; back in about 0.5 s, once it was found twice in a row. Likely mistake:
+  something held in front that hides the hand, with the elbow at the side.
+- The first version was wonky on the phone, and both hands went to the same one. Moving photos
+  through the real models showed why: the hand model finds a fast hand twice, the body model puts
+  a hidden wrist on the hand it can see, and one such result ended the pose. Now a hand found
+  twice counts once (`_is_twice()`), a wrist on the other arm's hand is not believed
+  (`_is_on_other()`), and the pose only ends as above or after 0.6 s of an arm that does not look
+  like it. With one hand behind and a pasted-in one waving, switches in 8.5 s went from at most
+  18 to 4, and hands on one spot from at most 35% of the time to 0, but 14% in one of 12 cases.
+- Eyebrows (`brows.gd`): the scores at rest differ from person to person, `browDown` from 0 to 0.78
+  on photos. So the height is measured from the user's own rest, learned in the first second
+  of a face and corrected slowly after. Moving the eyebrows in those photos up and down moved the
+  scores clearly, but the left and right ones together: no single raised eyebrow.
+- Wide eyes, a frown and showing the lower teeth (`expressions.gd`) are weaker scores, so they only
+  count from above what any face at rest had, and wide eyes, a frown and the eyebrows fade with
+  distance, like the eye direction. Not used: `eyeSquint` and `mouthPress`, as high at rest, and
+  `noseSneer` and `cheekPuff`, always about 0.
+- VRM has no standard expressions for these, so shapes are found by name (`PARTS`). A character
+  without one does not show it: the sample character can only lower its eyebrows. The log's
+  "character expressions" line says what was found: `brows`, `browsDown`, `wide`, `frown`.
+- Hands are looked for every 80 ms, but only every 250 while no wrist is in the picture and no hand
+  was found for a second (`HandTracker.set_pace()`). Before, a shoulder was enough for 7-11
+  times a second, at 20-41 ms each on the phone.
+- Nobody there: after 1 s without a face or a visible part of a body the character fades out, and is
+  then not drawn at all. It comes back in its new place, with the picture that shows the user.
+  Only results count, so a stalled camera or a flip does not hide it. A character that was
+  just chosen, also at the start, shows itself for 3 s. A close cat counts as a body; food,
+  objects and a room of pets did not.
 - `leg_pose.gd` turns the hips, thighs, shins and feet in the same way. With both
   ankles in view, the character is also made as tall as the user (eyes to ankles)
   so that its feet land on theirs; otherwise its size comes from the face. The
@@ -293,6 +337,8 @@ Characters (add, switch, remove, unusable files):
 
 ## Not done or not checked yet
 - Hands that come closer, by a real person: how steady their distance is.
+- `shrug_test` fails now and then on portrait.jpg: its shrug comes out at 0.46-0.51 with a limit of
+  0.5, depending on how fast the computer is, because the body model smooths by time.
 - Shrugging by a real person: whether nodding or leaning forwards sets it off.
 - Eye direction on the phone, and with a VRM 1.0 character that has eye bones.
 - Speech and Flip in a real recording, the Android side of photos and of the clips page,
@@ -301,6 +347,9 @@ Characters (add, switch, remove, unusable files):
   "gaps" (shortest, usual, longest ms between pictures) were about 50 in the middle, second after
   second, so the camera sends 20 and none are lost here. Probably Android exposes longer in dim
   light: Godot's camera sets no lowest frame rate. Not yet compared with bright light.
+- Eyebrows, wide eyes, a frown, hands behind the back, leaving the picture and the rarer search for
+  hands: the build with them "looks great" on the phone (28 December). Nothing was measured there,
+  and which of them were tried is not known.
 - Picture held back, on the phone: speed, memory, and sound against picture in a recording.
 - Erasing the user, so that nothing of them shows around the character. A throwaway test only:
   Google's selfie segmenter (0.25 MB) through GDMP's `MediaPipeImageSegmenter` takes 8 ms on the

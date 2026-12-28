@@ -40,6 +40,12 @@ const HAND_REACH := 0.25
 const WRONG_SIDE := 0.2
 ## And what a hand gains for being where this arm's hand was last found.
 const SAME_HAND := 0.05
+## Two hands that are closer than so many hand lengths are one hand, found twice: the hand
+## model does that when it moves fast. If they are a left and a right one, they may be folded.
+const TWICE := 1.0
+const TWICE_FOLDED := 0.4
+## A person's hand, from the wrist to the middle knuckle, in metres.
+const HAND := 0.1
 ## How long an arm that is lost keeps its pose. Tracking misses arms now and then.
 const ARM_HOLD := 0.5
 ## A person's upper arm and forearm in metres, for arms whose elbow is out of view.
@@ -61,9 +67,28 @@ const MAX_LEAN := deg_to_rad(25)
 const BEND_IGNORED := deg_to_rad(10)
 ## How far a relaxed arm hangs down from horizontal.
 const HANG := deg_to_rad(70)
+## The same for one that passes the side on its way behind the back.
+const PASSING := deg_to_rad(80)
 ## How far a full shrug raises the shoulders, in shoulder widths, and turns their bones at most.
 const SHRUG := 0.15
 const MAX_SHRUG := deg_to_rad(35)
+
+## A hand behind the back is not found, and the body model then guesses it in front. It is
+## believed to be behind after so many looks for it in vain and so many seconds, while the arm
+## looks like that; see _looks_behind(). It comes back when it is found so many times, or when
+## its arm does not look like that for so many seconds: a single result is often wrong.
+const LOOKS := 4
+const LOST := 0.45
+const SIGHTS := 2
+const DOUBT := 0.6
+## Where such a hand goes: how far from the middle to the shoulder, and how far behind the
+## hips, in shoulder widths. One hand is behind the other, or they would be in each other.
+const BEHIND_ASIDE := 0.3
+const BEHIND_DEPTH := 0.42
+const BEHIND_APART := 0.12
+## How fast an arm goes there, round the side of the body, and comes back.
+const BEHIND_SPEED := 3.0
+const RETURN_SPEED := 4.0
 
 class Limb:
 	var upper_bone := -1
@@ -124,6 +149,13 @@ class Limb:
 	var short_of := 0.0 # The depth it cannot reach.
 	var roll := 0.0 # Of the hand around the forearm.
 	var hand: HandPose
+	# Hands behind the back.
+	var missed := 0 # How often in a row its hand was looked for in vain.
+	var behind := false
+	var sights := 0 # How often it was found since, if it was behind.
+	var doubt := 0.0 # For how long its arm has not looked like it.
+	var back: Vector3 # From the shoulder to the place for the hand, at rest.
+	var weight_behind := 0.0
 
 ## Gives the point of the character's world that is drawn at a place on the picture,
 ## in widths of it, at a depth. Set by AvatarView; without it, arms copy angles only.
@@ -167,9 +199,20 @@ func _init(skeleton: Skeleton3D) -> void:
 		limb.lower = limb.upper
 		limb.goal_upper = limb.upper
 		limb.goal_lower = limb.upper
+		limb.back = _find_back(limb)
 		_limbs.append(limb)
 	_measure_shoulders()
 	update(0.0)
+
+
+## From a shoulder to where its hand goes behind the back.
+func _find_back(limb: Limb) -> Vector3:
+	var at := func(bone: int) -> Vector3: return _skeleton.get_bone_global_rest(bone).origin
+	var shoulder: Vector3 = at.call(limb.upper_bone)
+	var hips: Vector3 = at.call(maxi(_skeleton.find_bone("Hips"), 0))
+	var waist: Vector3 = at.call(_torso_bones[0]) if _torso_bones else hips
+	var half := absf(shoulder.x - hips.x)
+	return Vector3(hips.x + limb.side * half * BEHIND_ASIDE, waist.y, hips.z - half * 2.0 * (BEHIND_DEPTH + (BEHIND_APART if limb.side > 0.0 else 0.0))) - shoulder
 
 
 ## Works out how far each shoulder bone turns to raise the shoulders by SHRUG.
@@ -208,10 +251,19 @@ func follow(body: BodyTracker.Body) -> void:
 			limb.shoulder = arm.shoulder
 			limb.wrist = arm.wrist
 			limb.metre = body.metre
+		var maybe_behind := _judge_behind(limb, body)
 		limb.knows_upper = false
 		limb.knows_lower = false
 		var has_hand := limb.hand_age < HandPose.HOLD
 		_trace(limb, body.ms if body else 0)
+		if limb.behind or (maybe_behind and not has_hand):
+			# Stays where it was last seen, which is beside the body, until it is certain.
+			limb.velocity = Vector2.ZERO
+			limb.knows_upper = true
+			limb.knows_lower = true
+			continue
+		if arm and not has_hand and _is_on_other(limb, arm):
+			continue # The arm is lost, rather than at the other arm's hand.
 		if has_hand:
 			_carry(limb)
 		if limb.saw_lower and not (has_hand and limb.saw_shoulder and _is_elsewhere(limb)):
@@ -229,6 +281,73 @@ func follow(body: BodyTracker.Body) -> void:
 		if limb.knows_lower and not has_hand: # The hand model is more exact.
 			limb.goal_spot = limb.wrist
 			limb.goal_knuckle = limb.wrist
+
+
+## Decides whether a hand is behind the back. Returns whether it may be: then its arm looks
+## like that, but its hand has not been missed for long enough.
+func _judge_behind(limb: Limb, body: BodyTracker.Body) -> bool:
+	var looks := body != null and _looks_behind(limb, body)
+	if looks:
+		limb.doubt = 0.0
+	if limb.doubt > DOUBT:
+		limb.behind = false
+	elif looks and not limb.behind and limb.missed >= LOOKS and limb.hand_age > LOST:
+		limb.behind = true
+		limb.sights = 0
+	return looks and limb.missed > 1 and not limb.hurries
+
+
+## The other arm, or null.
+func _other(limb: Limb) -> Limb:
+	for one in _limbs:
+		if one != limb:
+			return one
+	return null
+
+
+## Whether a place on the picture is at the hand that was last found for the other arm.
+func _is_at_others(limb: Limb, spot: Vector2, lengths: float) -> bool:
+	var other := _other(limb)
+	return other != null and other.hand_age < HandPose.HOLD \
+			and minf(spot.distance_to(other.found), spot.distance_to(other.goal_knuckle)) < lengths * HAND * other.metre
+
+
+## Whether the body model puts a hand that it cannot see at the other arm's, on the far side
+## of the body. It often does. Hands that are folded in the middle are fine.
+func _is_on_other(limb: Limb, arm: BodyTracker.Arm) -> bool:
+	var other := _other(limb)
+	if other == null or limb.missed < 2 or not _is_at_others(limb, arm.wrist, 1.5):
+		return false
+	var width := (other.shoulder.x - limb.shoulder.x) * -limb.side
+	return (arm.wrist.x - limb.shoulder.x) * -limb.side > 0.6 * width
+
+
+## Whether an arm looks as if its hand is behind the back. The limits are from photos: 13 of
+## that, and others of folded arms, hands in pockets and hands in front. The body model's
+## depth is no help, because it puts them all in front.
+func _looks_behind(limb: Limb, body: BodyTracker.Body) -> bool:
+	var arm := body.left if limb.side > 0.0 else body.right
+	var other := body.right if limb.side > 0.0 else body.left
+	var width := (body.left.shoulder.x - body.right.shoulder.x) # Negative for someone seen from behind.
+	if width < 0.02 or not limb.saw_upper or arm.wrist_seen < 0.1:
+		return false
+	# From the shoulder, in shoulder widths: towards the other one, and down.
+	var inwards := Vector2(-limb.side, 1.0) / width
+	var elbow := (arm.elbow - arm.shoulder) * inwards
+	var wrist := (arm.wrist - arm.shoulder) * inwards
+	var across := (other.wrist.x - other.shoulder.x) * limb.side / width
+	if limb.behind and _is_at_others(limb, arm.wrist, 2.0):
+		return true # The guess for a hidden hand jumps to the one that can be seen.
+	var slack := 0.15 if limb.behind else 0.0
+	var partner := _other(limb)
+	var other_behind := partner != null and partner.behind
+	# A hand that is seen may move across the body, but does not make folded arms.
+	var free := limb.behind and partner != null and partner.hand_age < HandPose.HOLD
+	return absf(wrist.x) < 0.25 + slack and wrist.y < 1.35 + slack \
+			and wrist.y > (0.3 if other_behind else 0.55 - slack) \
+			and elbow.x < 0.05 and elbow.x < wrist.x and elbow.y > 0.3 \
+			and wrist.distance_to(elbow) < (0.75 + slack) * elbow.length() \
+			and (free or across < 0.45 + slack or other.wrist_seen < 0.1) # Or the arms are folded.
 
 
 ## Points an arm at a wrist on the picture, without knowing where the elbow is.
@@ -316,7 +435,7 @@ static func _steady(moved: Vector2) -> Vector2:
 
 ## From where a hand was on the last result's picture to where it should be sent now.
 func _since_result(limb: Limb) -> Vector2:
-	if shown_ms == 0 or limb.trail.is_empty():
+	if shown_ms == 0 or limb.trail.is_empty() or limb.behind:
 		return Vector2.ZERO
 	var late := shown_ms + GLIDE_MS - limb.trail[-1].z # Of that result, in milliseconds.
 	if late < 0.0:
@@ -341,6 +460,8 @@ func follow_hands(hands: Array) -> void:
 	var pairs := []
 	for limb in _limbs:
 		for hand: HandTracker.Hand in hands:
+			if limb.hand_age > HandPose.HOLD and _is_at_others(limb, hand.wrist, 1.5) and hands.size() == 1:
+				continue # It is still the other arm's, even if that is not in view just now.
 			var distance := limb.wrist.distance_to(hand.wrist)
 			var fits := hand.is_left == (limb.side > 0.0)
 			if (limb.saw_lower or (limb.saw_shoulder and limb.saw_wrist)) and distance < HAND_REACH:
@@ -353,9 +474,16 @@ func follow_hands(hands: Array) -> void:
 	pairs.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var taken := []
 	for pair in pairs:
-		if not pair[1] in taken and not pair[2] in taken:
+		if not pair[1] in taken and not pair[2] in taken and not taken.any(_is_twice.bind(pair[2])):
+			if pair[1].behind: # One sighting may be a mistake.
+				pair[1].sights += 1
+				taken.append_array([pair[1], pair[2]])
+				if pair[1].sights < SIGHTS:
+					continue
 			pair[1].hand.follow(pair[2])
 			pair[1].hand_age = 0.0
+			pair[1].missed = 0
+			pair[1].behind = false
 			pair[1].found_wrist = pair[2].wrist
 			pair[1].goal_ahead = clampf(pair[2].ahead, NEAREST, UPPER_ARM + FOREARM)
 			pair[1].goal_trust = pair[2].trust
@@ -365,6 +493,19 @@ func follow_hands(hands: Array) -> void:
 			if not pair[1].saw_lower or (pair[1].saw_shoulder and _is_elsewhere(pair[1])):
 				_reach_for(pair[1], pair[1].found)
 			taken.append_array([pair[1], pair[2]])
+	for limb in _limbs:
+		if limb not in taken:
+			limb.missed += 1
+			limb.sights = 0
+
+
+## Whether something that was given out, an arm or a hand, is the same hand as this one.
+static func _is_twice(taken: Variant, hand: HandTracker.Hand) -> bool:
+	if taken is not HandTracker.Hand:
+		return false
+	var length := maxf(hand.wrist.distance_to(hand.knuckle), taken.wrist.distance_to(taken.knuckle))
+	var apart := maxf(hand.wrist.distance_to(taken.wrist), hand.knuckle.distance_to(taken.knuckle))
+	return apart < length * (TWICE if hand.is_left == taken.is_left else TWICE_FOLDED)
 
 
 ## Whether an arm is in view, so that looking for hands makes sense.
@@ -389,6 +530,7 @@ func update(delta: float, before_arms := Callable()) -> void:
 		limb.upper_age = 0.0 if limb.knows_upper else limb.upper_age + delta
 		limb.lower_age = 0.0 if limb.knows_lower else limb.lower_age + delta
 		limb.hand_age += delta
+		limb.doubt += delta
 		limb.follow_upper = limb.upper_age < ARM_HOLD
 		limb.follow_lower = limb.lower_age < ARM_HOLD
 		limb.weight_upper = move_toward(limb.weight_upper, float(limb.follow_upper), RELAX_SPEED * delta)
@@ -416,6 +558,9 @@ func update(delta: float, before_arms := Callable()) -> void:
 		var directions: Array[Vector3] = [limb.upper, limb.lower]
 		if point_at and limb.weight_lower > 0.0:
 			directions = _land(limb)
+		limb.weight_behind = move_toward(limb.weight_behind, float(limb.behind), (BEHIND_SPEED if limb.behind else RETURN_SPEED) * delta)
+		if limb.weight_behind > 0.0:
+			directions = _round_the_side(limb, directions, smoothstep(0.0, 1.0, limb.weight_behind) * 2.0)
 		_pose(limb, directions[0], directions[1])
 
 
@@ -432,7 +577,7 @@ static func glide(from: Vector2, speed: Vector2, goal: Vector2, delta: float) ->
 func describe() -> String:
 	var parts := PackedStringArray()
 	for limb in _limbs:
-		parts.append("%s %d/3" % ["left" if limb.side > 0.0 else "right", int(limb.follow_upper) + int(limb.follow_lower) + int(limb.hand.weight > 0.5)])
+		parts.append("%s %d/3%s" % ["left" if limb.side > 0.0 else "right", int(limb.follow_upper) + int(limb.follow_lower) + int(limb.hand.weight > 0.5), " behind" if limb.behind else ""])
 	parts.append("shrug %.1f" % shrug.lift)
 	return ", ".join(parts)
 
@@ -475,12 +620,34 @@ func _land(limb: Limb) -> Array[Vector3]:
 	to = Vector3(flat.x, flat.y, clampf(copied.z, -ahead, ahead))
 	if to.z < out: # Gradually, or a hand behind the shoulder would jump to the front.
 		to.z = lerpf(to.z, out, minf(out / shortest * 2.0, 1.0))
-	var along := (a * a - b * b + to.length_squared()) / (2.0 * to.length())
-	var aside := sqrt(maxf(a * a - along * along, 0.0))
 	# A straight arm shows no side; then the elbow points down, as in reach().
 	var side := (limb.upper * a).slide(copied.normalized()).slide(to.normalized()) + Vector3(0.5 * limb.side, -1, -0.3).slide(to.normalized()) * a * 0.1
+	var bent := _bend(a, b, to, side)
+	return [toward(limb.upper, bent[0], limb.weight_lower), toward(limb.lower, bent[1], limb.weight_lower)]
+
+
+## Directions of an upper arm and forearm of these lengths that end at `to`, from the
+## shoulder, with the elbow towards `side`, which is square to that.
+static func _bend(a: float, b: float, to: Vector3, side: Vector3) -> Array[Vector3]:
+	var along := (a * a - b * b + to.length_squared()) / (2.0 * to.length())
+	var aside := sqrt(maxf(a * a - along * along, 0.0))
 	var elbow := to.normalized() * along + side.normalized() * aside
-	return [toward(limb.upper, elbow.normalized(), limb.weight_lower), toward(limb.lower, (to - elbow).normalized(), limb.weight_lower)]
+	return [elbow.normalized(), (to - elbow).normalized()]
+
+
+## An arm on its way from `from` (0) to behind the back (2). Halfway it hangs at the side:
+## the straight way would lead through the body.
+func _round_the_side(limb: Limb, from: Array[Vector3], way: float) -> Array[Vector3]:
+	var hanging := _torso * Vector3(cos(PASSING) * limb.side, -sin(PASSING), 0)
+	if way < 1.0:
+		return [toward(from[0], hanging, way), toward(from[1], hanging, way)]
+	var elbow := _skeleton.get_bone_global_rest(limb.lower_bone).origin
+	var a := elbow.distance_to(_skeleton.get_bone_global_rest(limb.upper_bone).origin)
+	var b := elbow.distance_to(_skeleton.get_bone_global_rest(limb.hand_bone).origin)
+	var to := limb.back.limit_length((a + b) * 0.98)
+	to *= maxf(1.0, absf(a - b) * 1.1 / to.length())
+	var bent := _bend(a, b, to, Vector3(limb.side, 0, -1).slide(to.normalized()))
+	return [toward(hanging, _torso * bent[0], way - 1.0), toward(hanging, _torso * bent[1], way - 1.0)]
 
 
 ## The most depth, up to `depth`, at which an arm of this length gets to its place on the
@@ -536,6 +703,9 @@ func _pose(limb: Limb, upper_arm: Vector3, forearm: Vector3) -> void:
 			seen_roll = wrapf(seen_roll, -PI, PI)
 		roll = lerpf(roll, seen_roll, limb.hand.weight)
 		bend = Quaternion.IDENTITY.slerp(seen_bend, limb.hand.weight)
+	if limb.weight_behind > 0.5: # The palm faces away from the body.
+		var away := (_torso * Vector3.FORWARD).slide(forearm)
+		roll = lerp_angle(roll, palm.signed_angle_to(away, forearm), limb.weight_behind * 2.0 - 1.0)
 	limb.roll = roll
 	turn_bone(limb.lower_bone, Quaternion(forearm, roll / 2.0) * lower)
 	var hand := bend * Quaternion(forearm, roll) * lower

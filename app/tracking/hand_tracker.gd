@@ -9,6 +9,10 @@ signal tracked(hands: Array)
 const MIN_INTERVAL_MS := 80
 ## But more while a hand moves fast.
 const HURRY_MS := 50
+## And fewer while there is most likely none: with no wrist in the picture, and no hand found
+## in the last second.
+const REST_MS := 250
+const REST_AFTER_MS := 1000
 
 class Hand:
 	var ms := 0 # When its picture was taken.
@@ -31,11 +35,20 @@ class Hand:
 var _task := MediaPipeHandLandmarker.new()
 var interval_ms := MIN_INTERVAL_MS
 var _last_ms := 0
+var _found_ms := -REST_AFTER_MS # When a hand was last found.
 
 
 ## Whether it is time for another image.
 func is_due() -> bool:
 	return Time.get_ticks_msec() - _last_ms >= interval_ms
+
+
+## How often to look, given whether a hand moves fast and whether a wrist is in the picture.
+func set_pace(hurry: bool, wrist: bool, now := Time.get_ticks_msec()) -> void:
+	if hurry:
+		interval_ms = HURRY_MS
+	else:
+		interval_ms = MIN_INTERVAL_MS if wrist or now - _found_ms < REST_AFTER_MS else REST_MS
 
 
 func submit(image: Image, ms: int) -> void:
@@ -52,6 +65,8 @@ func _open_task(options: MediaPipeTaskBaseOptions) -> bool:
 
 
 func _publish(result: Variant) -> void:
+	if result:
+		_found_ms = Time.get_ticks_msec()
 	tracked.emit(result)
 
 

@@ -8,7 +8,7 @@ at_once="${1:-3}"
 files="$root/build/test_files"
 out="$root/build/test"
 mkdir -p "$out"
-for file in alicia.vrm seed.vrm fist.jpg thumb_up.jpg victory.jpg pointing_up.jpg portrait.jpg woman_hands.jpg person.png; do
+for file in alicia.vrm seed.vrm fist.jpg thumb_up.jpg victory.jpg pointing_up.jpg portrait.jpg woman_hands.jpg multi_objects.jpg person.png; do
 	[ -s "$files/$file" ] || { echo "build/test_files/$file is missing; see NOTES.md." >&2; exit 1; }
 done
 # New scripts are unknown until an import.
@@ -50,7 +50,10 @@ printf '%s\n' \
 	"hands_test	$out/hands.png	$files	$v" \
 	"legs_test	$out/legs.png	$v" \
 	"arms_test	$out/arms.png	$v" \
+	"behind_test	$out/behind.png	$v" \
+	"faces_test	$out/faces.png	$v" \
 	"recover	$files/portrait.jpg" \
+	"nobody_test	$files	$files/multi_objects.jpg" \
 	"synthetic	$out/synthetic.png	$files/person.png" \
 	"shrug_test	$out/shrug.png	$files	$v" \
 	"delay_test" \

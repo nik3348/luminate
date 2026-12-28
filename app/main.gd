@@ -459,7 +459,7 @@ func _on_body_tracked(body: BodyTracker.Body) -> void:
 	avatar_view.follow_body(body, camera_view.image_rect())
 	if avatar_view.body_pose:
 		var hurry := avatar_view.body_pose.hurries()
-		hand_tracker.interval_ms = HandTracker.HURRY_MS if hurry else HandTracker.MIN_INTERVAL_MS
+		hand_tracker.set_pace(hurry, body != null and body.has_wrist())
 		body_tracker.interval_ms = BodyTracker.HURRY_MS if hurry else BodyTracker.MIN_INTERVAL_MS
 
 
@@ -495,4 +495,4 @@ func _describe() -> String:
 	var turn := _face.rotation.get_euler() * 180.0 / PI
 	return "Face at %.0f cm, up/down %.0f, turn %.0f, tilt %.0f, blink %.2f, jaw %.2f, smile %.2f, brows %.2f" % [
 		_face.distance, turn.x, turn.y, turn.z, _peak_blink, _face.shapes.jawOpen,
-		_face.shapes.mouthSmileLeft, _face.shapes.browInnerUp]
+		_face.shapes.mouthSmileLeft, avatar_view.brows.lift]

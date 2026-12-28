@@ -8,6 +8,7 @@ const SIGNS := [["fist", ""], ["thumb_up", ""], ["victory", "Index Middle"], ["p
 
 
 func _ready() -> void:
+	_pace()
 	var args := OS.get_cmdline_user_args()
 	var tracker := HandTracker.new()
 	add_child(tracker)
@@ -157,3 +158,25 @@ func _without_elbow(skeleton: Skeleton3D, shots: Array) -> void:
 				check("%s is followed without an elbow or wrist" % shot[0], limb.hand.weight == 1.0 and limb.weight_lower == 1.0)
 			else:
 				check("%s is not given to the other arm" % shot[0], limb.hand.weight == 0.0 and limb.weight_upper == 0.0)
+
+
+## How often hands are looked for.
+func _pace() -> void:
+	var tracker := HandTracker.new()
+	var pace := func(hurry: bool, wrist: bool, now: int) -> int:
+		tracker.set_pace(hurry, wrist, now)
+		return tracker.interval_ms
+	check("without a wrist or a hand, hands are looked for less often", pace.call(false, false, 5000) == HandTracker.REST_MS)
+	check("at once as before with a wrist", pace.call(false, true, 5000) == HandTracker.MIN_INTERVAL_MS)
+	check("more when it is fast", pace.call(true, true, 5000) == HandTracker.HURRY_MS)
+	tracker._publish([HandTracker.Hand.new()])
+	var now := Time.get_ticks_msec()
+	check("a found hand counts without a wrist", pace.call(false, false, now + 900) == HandTracker.MIN_INTERVAL_MS)
+	check("but not for long", pace.call(false, false, now + 1100) == HandTracker.REST_MS)
+	tracker.free()
+	var body := BodyTracker.Body.new()
+	body.left = BodyTracker.Arm.new()
+	body.right = BodyTracker.Arm.new()
+	check("wrists outside the picture do not count", not body.has_wrist())
+	body.right.wrist_seen = 0.15
+	check("a hidden one in it does, for hands behind the back", body.has_wrist())

@@ -60,6 +60,8 @@ func _show(main: Control, y: Image, cbcr: Image) -> void:
 		await _frames(1)
 	main.camera_view._open.set_ycbcr_images(y, cbcr)
 	await _frames(3)
+	await get_tree().create_timer(CameraView.HOLD_MS / 1000.0).timeout # It is shown that much later.
+	await _frames(3)
 
 
 func _eyes_on_screen(main: Control) -> Vector2:

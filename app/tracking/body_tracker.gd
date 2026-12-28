@@ -32,6 +32,7 @@ class Arm:
 	var lower_seen := 0.0
 	## Positions, in widths of the picture, and how certain each is by itself.
 	var shoulder: Vector2
+	var elbow: Vector2
 	var wrist: Vector2
 	var shoulder_seen := 0.0
 	var wrist_seen := 0.0
@@ -68,6 +69,18 @@ class Body:
 	var metre: float
 	## From the eyes to the ankles in metres, as if standing straight.
 	var height: float
+
+	## Whether a wrist is in the picture, even if something hides it.
+	func has_wrist() -> bool:
+		return maxf(left.wrist_seen, right.wrist_seen) > 0.1
+
+	## Whether the picture really shows some of it. The model guesses the rest.
+	func is_seen() -> bool:
+		var most := maxf(head_seen, maxf(left.shoulder_seen, right.shoulder_seen))
+		for leg: Leg in [left_leg, right_leg]:
+			if leg: # Tests leave them out.
+				most = maxf(most, leg.seen[0])
+		return most > 0.5
 
 var _task := MediaPipePoseLandmarker.new()
 var interval_ms := MIN_INTERVAL_MS
@@ -108,6 +121,7 @@ func _detect(input: MediaPipeImage, ms: int) -> Variant:
 	body.right = _arm(RIGHT, on_image, in_space)
 	for pair in [[body.left, LEFT], [body.right, RIGHT]]:
 		pair[0].shoulder = in_widths(on_image[pair[1][0]], _aspect)
+		pair[0].elbow = in_widths(on_image[pair[1][1]], _aspect)
 		pair[0].wrist = in_widths(on_image[pair[1][2]], _aspect)
 		pair[0].shoulder_seen = _seen(on_image[pair[1][0]])
 		pair[0].wrist_seen = _seen(on_image[pair[1][2]])

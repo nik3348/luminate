@@ -86,7 +86,7 @@ update() {
 		"$root/build.sh" > "$root/build/app.log" 2>&1 || build=$?
 		wait "$tester" || tests=$?
 	fi
-	[ "$build" = 0 ] || { grep -E 'error:|FAILED' "$root/build/app.log" | tail -20; die "Build failed, nothing installed. Full log: build/app.log"; }
+	[ "$build" = 0 ] || { grep -E 'error:|FAILED' "$root/build/app.log" | tail -20 || true; die "Build failed, nothing installed. Full log: build/app.log"; }
 	[ "$tests" = 0 ] || die "Nothing installed, because of the failed tests."
 	connect # Godot may have stopped adb when it exited.
 	phone 300 install -r "$root/build/app.apk" | tail -1

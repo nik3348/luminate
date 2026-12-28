@@ -49,6 +49,12 @@ func _ready() -> void:
 
 	await _tap(main.controls.record.get_global_rect().get_center())
 	check("record explains itself without the add-on: %s" % main.status.text, main.status.text.contains("Android"))
+	for text in ["Saved", "Saved", "Another"]: # Each replaces the one before.
+		main._notify(text)
+		await _wait(2.5)
+		check("\"%s\" is still there after 2.5 s" % text, main.status.text == text)
+	await _wait(2.0)
+	check("a message goes after 4 s", main.status.text == "")
 
 	for i in 2: # The second tap comes while the first is still being handled.
 		await _tap(main.controls.flip.get_global_rect().get_center())
@@ -73,14 +79,11 @@ func _ready() -> void:
 	main.camera_view.feed.feed_is_active = false
 	main.free()
 
-	# Before there were two places, one drag in a full-body shot was used up close too.
 	var old := ConfigFile.new()
-	old.set_value("avatar", "nudge", Vector2(4, 91))
 	old.set_value("avatar", "size", 0.5)
 	old.set_value("camera", "wide", true)
 	old.save("user://settings.cfg")
 	main = await _launch()
-	check("an old full-body drag no longer applies up close", main.avatar_view.nudge == Vector2.ZERO and main.avatar_view.nudge_whole == Vector2(4, 91))
 	await _show(main, y, cbcr)
 	check("wide survives a restart, %s" % main.camera_view.feed.chosen, main.camera_view.feed.chosen == "1440x1080" and main.controls.wide.button_pressed)
 	check("the smallest size survives a restart, %.2f" % main.avatar_view.size_factor, main.avatar_view.size_factor == 0.5)

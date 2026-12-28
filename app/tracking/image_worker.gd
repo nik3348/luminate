@@ -8,6 +8,9 @@ extends Node
 var detect_ms := 0.0
 ## How old it was when its result was ready. CameraView.HOLD_MS should not be much less.
 var age_ms := 0
+## The least time between two images, for is_due().
+var interval_ms := 0
+var _last_ms := 0 # When the last image came.
 ## Height of the current image divided by its width. For the thread only.
 var _aspect := 1.0
 var _thread := Thread.new()
@@ -30,9 +33,15 @@ func _exit_tree() -> void:
 	_thread.wait_to_finish()
 
 
+## Whether it is time for another image.
+func is_due() -> bool:
+	return Time.get_ticks_msec() - _last_ms >= interval_ms
+
+
 ## Queues an upright image, taken at `ms`, which must not be used afterwards. It replaces one
 ## that is still waiting, so results always come from the newest image.
 func submit(image: Image, ms: int) -> void:
+	_last_ms = Time.get_ticks_msec()
 	_mutex.lock()
 	var waiting := _image != null
 	_image = image

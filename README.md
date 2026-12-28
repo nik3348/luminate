@@ -20,7 +20,9 @@ You need Linux (or WSL), Godot 4.8 with its Android export templates, JDK 17, th
 SDK, and a phone with Android 10 or newer (arm64). Godot's editor settings must point to the
 JDK, the SDK and a debug keystore; Godot's guide
 [Exporting for Android](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_android.html)
-explains these. The scripts look for Godot at `~/.local/bin/godot`, or where `GODOT` points.
+explains these. The scripts look for Godot at `~/.local/bin/godot`, or where `GODOT` points,
+for the JDK at `~/.local/opt/jdk-17`, or where `JAVA_HOME` points, and for the SDK (with
+platform 36) at `~/Android/Sdk`, or where `ANDROID_HOME` points.
 
 ```bash
 ./fetch_deps.sh                # once: tracking plugin and models

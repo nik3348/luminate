@@ -21,27 +21,15 @@ func _ready() -> void:
 	check("adding one again does not duplicate it", CharacterStore.list().size() == added)
 
 	var good := FileAccess.get_file_as_bytes(args[1])
-	var glb := JSON.stringify({"asset": {"version": "2.0"}}).to_utf8_buffer()
-	while glb.size() % 4:
-		glb.append(32)
-	var header := PackedByteArray()
-	header.resize(20)
-	for pair in [[0, 0x46546C67], [4, 2], [8, 20 + glb.size()], [12, glb.size()], [16, 0x4E4F534A]]:
-		header.encode_u32(pair[0], pair[1])
-	var hollow := JSON.stringify({"asset": {"version": "2.0"}, "nodes": [], "extensions": {"VRM": {"meta": {"title": "Hollow"}}}}).to_utf8_buffer()
-	while hollow.size() % 4:
-		hollow.append(32)
-	var hollow_header := header.duplicate()
-	hollow_header.encode_u32(8, 20 + hollow.size())
-	hollow_header.encode_u32(12, hollow.size())
 	var before: String = main._character()
 	for bad in [["text", "hello".to_utf8_buffer()], ["empty", PackedByteArray()], ["cut short", good.slice(0, good.size() / 2)],
-			["not a character", header + glb], ["no body", hollow_header + hollow]]:
+			["not a character", _glb({})],
+			["no body", _glb({"VRM": {"meta": {"title": "Hollow"}}})], ["no description", _glb({"VRM": {"meta": null}})], ["a list of extensions", _glb([])]]:
 		var file := FileAccess.open("user://bad.vrm", FileAccess.WRITE)
 		file.store_buffer(bad[1])
 		file.close()
 		await main._add_character("user://bad.vrm")
-		check("refuses %s: %s" % [bad[0], main.panel.message.text], main.panel.message.text != "" and main._character() == before
+		check("refuses %s: %s" % [bad[0], main.panel.message.text], main.panel.message.text != "" and not main.panel.add.disabled and main._character() == before
 				and CharacterStore.list().size() == added and main.avatar_view.model != null)
 
 	main.panel.show()
@@ -72,6 +60,18 @@ func _ready() -> void:
 	_clear()
 	DirAccess.remove_absolute("user://bad.vrm")
 	finish()
+
+
+## A model file without a model, with these extensions.
+func _glb(extensions: Variant) -> PackedByteArray:
+	var json := JSON.stringify({"asset": {"version": "2.0"}, "nodes": [], "extensions": extensions}).to_utf8_buffer()
+	while json.size() % 4:
+		json.append(32)
+	var header := PackedByteArray()
+	header.resize(20)
+	for pair in [[0, 0x46546C67], [4, 2], [8, 20 + json.size()], [12, json.size()], [16, 0x4E4F534A]]:
+		header.encode_u32(pair[0], pair[1])
+	return header + json
 
 
 func _clear() -> void:

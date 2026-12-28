@@ -7,8 +7,8 @@ out="$root/app/addons/lumi_recorder/lumi_recorder.aar"
 if [ -f "$out" ] && [ -z "$(find "$here" -type f -newer "$out")" ]; then
 	exit 0
 fi
-jdk="$HOME/.local/opt/jdk-17/bin"
-android="$HOME/Android/Sdk/platforms/android-36/android.jar"
+jdk="${JAVA_HOME:-$HOME/.local/opt/jdk-17}/bin"
+android="${ANDROID_HOME:-$HOME/Android/Sdk}/platforms/android-36/android.jar"
 templates="$HOME/.local/share/godot/export_templates/4.8.stable/android_source.zip"
 godot="$root/build/godot-lib-4.8/classes.jar"
 if [ ! -f "$godot" ]; then

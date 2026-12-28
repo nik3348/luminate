@@ -336,9 +336,9 @@ Characters (add, switch, remove, unusable files):
   59-60 fps, face 24-30, body 15 and hands 10 times a second.
 
 ## Not done or not checked yet
+- On the phone: whether the camera opens after it was refused and then allowed in Settings, and
+  whether the first recording after the microphone question says "Lumi is not on screen."
 - Hands that come closer, by a real person: how steady their distance is.
-- `shrug_test` fails now and then on portrait.jpg: its shrug comes out at 0.46-0.51 with a limit of
-  0.5, depending on how fast the computer is, because the body model smooths by time.
 - Shrugging by a real person: whether nodding or leaning forwards sets it off.
 - Eye direction on the phone, and with a VRM 1.0 character that has eye bones.
 - Speech and Flip in a real recording, the Android side of photos and of the clips page,

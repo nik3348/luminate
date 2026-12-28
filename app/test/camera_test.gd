@@ -12,6 +12,7 @@ func _ready() -> void:
 	await _small_copy(main)
 	await _held_back(main, cbcr)
 	await _silence(main, y, cbcr)
+	await _allowed_later(main, y, cbcr)
 	main.camera_view.feed.feed_is_active = false
 	main.free()
 	finish()
@@ -149,3 +150,14 @@ func _silence(main: Control, y: Image, cbcr: Image) -> void:
 	feed.delay_ms = 0
 	await _show(main, y, cbcr)
 	check("and tried again until it works", main.camera_view.feed == feed and feed.feed_is_active and main.status.text == "" and main.camera_view._preview.visible)
+
+
+## Refusing the camera leaves no wanted one. It may be allowed in Settings later.
+func _allowed_later(main: Control, y: Image, cbcr: Image) -> void:
+	var view: CameraView = main.camera_view
+	view.start(CameraFeed.FEED_BACK)
+	var back := view._wanted
+	view._wanted = null
+	view._resume()
+	check("a camera that is allowed later opens, the chosen one", back.get_name() == "back" and view._wanted == back)
+	await _show(main, y, cbcr)

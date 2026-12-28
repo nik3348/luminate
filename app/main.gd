@@ -32,7 +32,7 @@ var _gliding: Tween
 var _light_ms := 0 # When the room's light was last measured.
 var _sign_ms := 0 # When hands were last looked at.
 var _back_frame := -1
-var _message := "" # Shown for a few seconds, over the lasting one below.
+var _notices := 0 # Messages so far. Each shows for a few seconds, over the lasting one below.
 var _camera_message := ""
 var _elapsed := 0.0
 var _slowest := 0.0 # Longest wait between frames since the last statistics.
@@ -123,10 +123,6 @@ func _ready() -> void:
 	settings.load(SETTINGS) # Missing on the first run, which leaves the defaults.
 	avatar_view.nudge = settings.get_value("avatar", "nudge", Vector2.ZERO)
 	avatar_view.nudge_whole = settings.get_value("avatar", "nudge_whole", Vector2.ZERO)
-	# Older versions had one nudge. One this large was made in a full-body shot.
-	if not settings.has_section_key("avatar", "nudge_whole") and avatar_view.nudge.length() > 40.0:
-		avatar_view.nudge_whole = avatar_view.nudge
-		avatar_view.nudge = Vector2.ZERO
 	more.countdown = settings.get_value("filming", "countdown", 0)
 	more.limit = settings.get_value("filming", "limit", 0)
 	more.hand_sign = settings.get_value("filming", "hand_sign", false)
@@ -136,7 +132,6 @@ func _ready() -> void:
 	avatar_view.size_factor = controls.slider.value # It sends no signal for the value it starts with.
 	camera_view.status_changed.connect(func(text: String) -> void:
 		_camera_message = text
-		_message = ""
 		status.text = text
 		if text:
 			print(text))
@@ -346,11 +341,11 @@ func _on_recorded(error: String) -> void:
 ## Shows a message for a few seconds.
 func _notify(text: String) -> void:
 	print(text)
-	_message = text
+	_notices += 1
+	var mine := _notices
 	status.text = text
 	await get_tree().create_timer(4.0).timeout
-	if _message == text:
-		_message = ""
+	if mine == _notices: # Else a newer one is showing.
 		status.text = _camera_message
 
 

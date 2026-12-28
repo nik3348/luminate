@@ -53,6 +53,7 @@ var hold := false
 ## Height at the bottom to keep clear of the picture, if there is room.
 var bottom_space := 0.0
 var _wanted: CameraFeed
+var _position := CameraFeed.FEED_FRONT # Of the camera asked for last.
 var _open: CameraFeed # Open, or being opened by the worker.
 var _open_wide := false
 var _slow_seconds := 0
@@ -139,6 +140,7 @@ func capture() -> Image:
 
 ## Switches to a camera without blocking. `FEED_BACK` picks the rear camera.
 func start(position_wanted := CameraFeed.FEED_FRONT) -> void:
+	_position = position_wanted
 	if not Permissions.has("CAMERA"):
 		status_changed.emit("Waiting for camera permission...")
 	if not await Permissions.ask(get_tree(), "CAMERA"):
@@ -231,6 +233,8 @@ func _resume() -> void:
 	_silent = 0.0
 	if _wanted:
 		_switch()
+	elif Permissions.has("CAMERA"): # It was refused before, and then allowed in Settings.
+		start(_position)
 
 
 func _exit_tree() -> void:

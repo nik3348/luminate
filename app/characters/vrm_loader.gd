@@ -23,11 +23,11 @@ static func inspect(bytes: PackedByteArray) -> Dictionary:
 	var json: Variant = JSON.parse_string(bytes.slice(20, 20 + length).get_string_from_utf8())
 	if not json is Dictionary:
 		return {"error": "That file is damaged."}
-	var extensions: Dictionary = json.get("extensions", {})
+	var extensions := _part(json, "extensions")
 	var vrm: Variant = extensions.get("VRMC_vrm", extensions.get("VRM"))
 	if not vrm is Dictionary:
 		return {"error": "That is a 3D model, but not a VRM character."}
-	var meta: Dictionary = vrm.get("meta", {})
+	var meta := _part(vrm, "meta")
 	return {"title": str(meta.get("name", meta.get("title", ""))).strip_edges()}
 
 

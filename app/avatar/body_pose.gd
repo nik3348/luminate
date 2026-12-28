@@ -741,10 +741,7 @@ static func reach(shoulder: Vector2, wrist: Vector2, metre: float, side: float) 
 	var to := Vector3(flat.x, -flat.y, minf(AHEAD, sqrt(maxf(longest * longest - flat.length_squared(), 0.0))))
 	# The elbow is somewhere on a circle around that line: mostly down, a bit
 	# outwards and back, as people hold it.
-	var along := (UPPER_ARM * UPPER_ARM - FOREARM * FOREARM + to.length_squared()) / (2.0 * to.length())
-	var aside := sqrt(maxf(UPPER_ARM * UPPER_ARM - along * along, 0.0))
-	var elbow := to.normalized() * along + Vector3(0.5 * side, -1, -0.3).slide(to.normalized()).normalized() * aside
-	return [elbow.normalized(), (to - elbow).normalized()]
+	return _bend(UPPER_ARM, FOREARM, to, Vector3(0.5 * side, -1, -0.3).slide(to.normalized()))
 
 
 static func _hanging(limb: Limb) -> Vector3:

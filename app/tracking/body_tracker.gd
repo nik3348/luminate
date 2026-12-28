@@ -83,18 +83,10 @@ class Body:
 		return most > 0.5
 
 var _task := MediaPipePoseLandmarker.new()
-var interval_ms := MIN_INTERVAL_MS
-var _last_ms := 0
 
 
-## Whether it is time for another image.
-func is_due() -> bool:
-	return Time.get_ticks_msec() - _last_ms >= interval_ms
-
-
-func submit(image: Image, ms: int) -> void:
-	_last_ms = Time.get_ticks_msec()
-	super(image, ms)
+func _init() -> void:
+	interval_ms = MIN_INTERVAL_MS
 
 
 func _model() -> String:

@@ -33,14 +33,11 @@ class Hand:
 	var trust := 0.0
 
 var _task := MediaPipeHandLandmarker.new()
-var interval_ms := MIN_INTERVAL_MS
-var _last_ms := 0
 var _found_ms := -REST_AFTER_MS # When a hand was last found.
 
 
-## Whether it is time for another image.
-func is_due() -> bool:
-	return Time.get_ticks_msec() - _last_ms >= interval_ms
+func _init() -> void:
+	interval_ms = MIN_INTERVAL_MS
 
 
 ## How often to look, given whether a hand moves fast and whether a wrist is in the picture.
@@ -49,11 +46,6 @@ func set_pace(hurry: bool, wrist: bool, now := Time.get_ticks_msec()) -> void:
 		interval_ms = HURRY_MS
 	else:
 		interval_ms = MIN_INTERVAL_MS if wrist or now - _found_ms < REST_AFTER_MS else REST_MS
-
-
-func submit(image: Image, ms: int) -> void:
-	_last_ms = Time.get_ticks_msec()
-	super(image, ms)
 
 
 func _model() -> String:

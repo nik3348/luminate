@@ -2,7 +2,7 @@
 # Test the parts of the recorder that can run on this computer.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-jdk="$HOME/.local/opt/jdk-17/bin"
+jdk="${JAVA_HOME:-$HOME/.local/opt/jdk-17}/bin"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 failed=0

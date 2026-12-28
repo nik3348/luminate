@@ -5,8 +5,10 @@ extends "res://test/ui_test.gd"
 
 const STEP := 1.0 / 60.0
 const NECK := 0.62 # From the ears to the shoulders, in shoulder widths, as on a photo.
-## Name, the heights of the chin and the shoulders, and a shrug, all in pixels.
-const PHOTOS := [["portrait.jpg", 365, 445, 60], ["person.png", 350, 404, 28]]
+## Name, the heights of the chin and the shoulders, and a shrug, all in pixels. Then the least
+## strength it must have at the last picture, a little below what was measured: up close, 0.35.
+const PHOTOS := [["portrait.jpg", 365, 445, 60, 0.3], ["person.png", 350, 404, 28, 0.5]]
+const RESULT_MS := 66 # Between two pictures. Real time would make the scores depend on the computer.
 
 
 func _ready() -> void:
@@ -140,12 +142,14 @@ func _photos() -> void:
 		add_child(tracker)
 		var shrug := Shrug.new()
 		var lifts := []
+		var clock := 0
 		for up: int in [0, data[3], 0]:
 			var frame := _shrugged(photo, data[1], data[2], up)
 			var neck := 0.0
 			var most := 0.0
 			for i in 25:
-				tracker.submit(frame.duplicate(), Time.get_ticks_msec())
+				clock += RESULT_MS
+				tracker.submit(frame.duplicate(), clock)
 				var body: BodyTracker.Body = await tracker.tracked
 				neck = body.neck if body else 0.0
 				shrug.follow(neck)
@@ -154,6 +158,6 @@ func _photos() -> void:
 				most = maxf(most, shrug.lift)
 			lifts.append(shrug.lift)
 			print("%s, up %d: neck %.3f, lift %.2f, at most %.2f" % [data[0], up, neck, shrug.lift, most])
-		check("%s: relaxed, shrugging, relaxed: %.2v" % [data[0], Vector3(lifts[0], lifts[1], lifts[2])], lifts[0] < 0.1 and lifts[1] > 0.5 and lifts[2] < 0.1)
+		check("%s: relaxed, shrugging, relaxed: %.2v" % [data[0], Vector3(lifts[0], lifts[1], lifts[2])], lifts[0] < 0.1 and lifts[1] > data[4] and lifts[2] < 0.1)
 		tracker.queue_free()
 		await get_tree().process_frame

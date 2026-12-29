@@ -1,4 +1,4 @@
-# Lumi
+# Luminate
 
 Android app (Godot 4.8, GDScript) that records the user with a VRM character
 following their face. Progress, decisions and findings are in NOTES.md: read it

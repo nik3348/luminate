@@ -16,6 +16,8 @@ var limit := 0
 var hand_sign := false
 ## Whether the character takes on the light of the room.
 var room_light := true
+## Whether what tracking found is drawn over the picture.
+var show_tracking := false
 var buttons := {}
 
 
@@ -35,6 +37,9 @@ func _ready() -> void:
 	_add("room_light", ListRow.new("Match the room's light"), func() -> void:
 		room_light = not room_light
 		_change())
+	_add("show_tracking", ListRow.new("Show tracking", "What MediaPipe finds, on screen only"), func() -> void:
+		show_tracking = not show_tracking
+		_change())
 	buttons.close = close
 	show_values()
 
@@ -44,6 +49,7 @@ func show_values() -> void:
 	buttons.limit.show_value(_seconds(limit), limit > 0)
 	buttons.hand_sign.show_value("On" if hand_sign else "Off", hand_sign)
 	buttons.room_light.show_value("On" if room_light else "Off", room_light)
+	buttons.show_tracking.show_value("On" if show_tracking else "Off", show_tracking)
 
 
 func _add(name_: String, row: ListRow, pressed: Callable) -> void:

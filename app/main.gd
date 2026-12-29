@@ -1,5 +1,5 @@
 extends Control
-## Lumi: a VRM character that follows the user's face over the live camera.
+## Luminate: a VRM character that follows the user's face over the live camera.
 
 const SETTINGS := "user://settings.cfg"
 
@@ -12,6 +12,7 @@ var tracker := FaceTracker.new()
 var body_tracker := BodyTracker.new()
 var hand_tracker := HandTracker.new()
 var frame := PictureFrame.new()
+var overlay := TrackingOverlay.new()
 var controls := Controls.new()
 var panel := CharacterPanel.new()
 var more := MorePanel.new()
@@ -58,6 +59,7 @@ func _ready() -> void:
 	picture.texture = stage.get_texture()
 	add_child(picture)
 	add_child(frame)
+	add_child(overlay)
 	resized.connect(_fit_stage)
 	controls.item_rect_changed.connect(_fit_stage)
 	_flash.color = Color.TRANSPARENT
@@ -104,6 +106,7 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false # See _notification.
 	panel.chosen.connect(_use_character)
 	panel.removed.connect(_remove_character)
+	panel.name_typed.connect(_rename_character)
 	panel.add_pressed.connect(_pick_file)
 	controls.character_pressed.connect(func() -> void:
 		panel.message.text = ""
@@ -114,6 +117,7 @@ func _ready() -> void:
 	controls.more_pressed.connect(more.show)
 	controls.slider.drag_started.connect(_stop_gliding)
 	more.changed.connect(_save)
+	more.changed.connect(_show_tracking)
 	more.clips_pressed.connect(func() -> void:
 		clips.refresh()
 		clips.show())
@@ -127,7 +131,9 @@ func _ready() -> void:
 	more.limit = settings.get_value("filming", "limit", 0)
 	more.hand_sign = settings.get_value("filming", "hand_sign", false)
 	more.room_light = settings.get_value("filming", "room_light", true)
+	more.show_tracking = settings.get_value("debug", "show_tracking", false)
 	more.show_values()
+	_show_tracking()
 	controls.slider.value = settings.get_value("avatar", "size", 1.0)
 	avatar_view.size_factor = controls.slider.value # It sends no signal for the value it starts with.
 	camera_view.status_changed.connect(func(text: String) -> void:
@@ -194,6 +200,12 @@ func _load_saved_character() -> void:
 func _use_character(path: String) -> bool:
 	if _loader:
 		return false
+	if path == CharacterStore.NONE:
+		avatar_view.clear()
+		settings.set_value("avatar", "character", path)
+		_save()
+		_tell_panel("", false)
+		return true
 	settings.set_value("avatar", "loading", path)
 	_save()
 	_tell_panel("Loading %s..." % CharacterStore.title(path), true)
@@ -246,6 +258,20 @@ func _remove_character(path: String) -> void:
 		await _use_character(CharacterStore.SAMPLE)
 	else:
 		_tell_panel("", false)
+
+
+func _rename_character(path: String, wanted: String) -> void:
+	if settings.get_value("avatar", "loading", ""): # It would be remembered by its old name.
+		panel.message.text = "Wait until the character is loaded."
+		return
+	var result := CharacterStore.rename(path, wanted)
+	if result.has("error"):
+		panel.message.text = result.error # The field stays open, to try another name.
+		return
+	if path == _character():
+		settings.set_value("avatar", "character", result.path)
+		_save()
+	_tell_panel("", false)
 
 
 func _tell_panel(text: String, busy: bool) -> void:
@@ -315,7 +341,7 @@ func _take_photo() -> void:
 			_flash.color = Color.WHITE
 			create_tween().tween_property(_flash, "color", Color(1, 1, 1, 0), 0.15)
 			var error := await PhotoSaver.save(stage, camera_view.image_rect())
-			_notify(error if error else "Photo saved in Pictures/Lumi"))
+			_notify(error if error else "Photo saved in Pictures/Luminate"))
 
 
 func _camera_is_ready() -> bool:
@@ -335,7 +361,7 @@ func _on_recorded(error: String) -> void:
 	if quit_when_saved:
 		_quit()
 		return
-	_notify(error if error else "Video saved in Movies/Lumi")
+	_notify(error if error else "Video saved in Movies/Luminate")
 
 
 ## Shows a message for a few seconds.
@@ -396,7 +422,14 @@ func _save() -> void:
 	settings.set_value("filming", "limit", more.limit)
 	settings.set_value("filming", "hand_sign", more.hand_sign)
 	settings.set_value("filming", "room_light", more.room_light)
+	settings.set_value("debug", "show_tracking", more.show_tracking)
 	settings.save(SETTINGS)
+
+
+func _show_tracking() -> void:
+	overlay.visible = more.show_tracking
+	for worker: ImageWorker in [tracker, body_tracker, hand_tracker]:
+		worker.keep_points = more.show_tracking
 
 
 func _on_shown() -> void:
@@ -405,6 +438,8 @@ func _on_shown() -> void:
 	frame.area = Rect2(shown.position * scale, shown.size * scale)
 	avatar_view.picture = Rect2(shown.position / Vector2(stage.size), shown.size / Vector2(stage.size))
 	avatar_view.shown_ms = camera_view.shown_ms()
+	overlay.area = frame.area
+	overlay.shown_ms = avatar_view.shown_ms
 
 
 ## Hands the new picture to tracking.
@@ -425,15 +460,21 @@ func _on_taken() -> void:
 				avatar_view.light = RoomLight.measure(image)
 			if body_tracker.is_due():
 				body_tracker.submit(image.duplicate(), ms)
-			if hand_tracker.is_due() and avatar_view.body_pose and avatar_view.body_pose.wants_hands():
+			if hand_tracker.is_due() and _wants_hands():
 				hand_tracker.submit(image.duplicate(), ms)
 			tracker.submit(image, ms)
 	_capturing = false
 
 
+## Without a character, hands only matter for the hand sign and the tracking view.
+func _wants_hands() -> bool:
+	return avatar_view.body_pose.wants_hands() if avatar_view.body_pose else more.hand_sign or more.show_tracking
+
+
 func _on_tracked(face: FaceTracker.Face) -> void:
 	_results += 1
 	_face = face
+	overlay.add("face", tracker.result_ms, face)
 	if face:
 		_peak_blink = maxf(_peak_blink, minf(face.shapes.eyeBlinkLeft, face.shapes.eyeBlinkRight))
 	avatar_view.follow(face, camera_view.image_rect())
@@ -441,6 +482,7 @@ func _on_tracked(face: FaceTracker.Face) -> void:
 
 func _on_hands_tracked(hands: Array) -> void:
 	_hands += 1
+	overlay.add("hands", hand_tracker.result_ms, hands)
 	avatar_view.follow_hands(hands)
 	_sign_ms = Time.get_ticks_msec()
 	if more.hand_sign and not (panel.visible or more.visible or clips.visible) and hand_sign.update(hands, _sign_ms):
@@ -450,18 +492,23 @@ func _on_hands_tracked(hands: Array) -> void:
 
 func _on_body_tracked(body: BodyTracker.Body) -> void:
 	_bodies += 1
+	overlay.add("body", body_tracker.result_ms, body)
 	tracker.aim(body)
 	avatar_view.follow_body(body, camera_view.image_rect())
 	if avatar_view.body_pose:
 		var hurry := avatar_view.body_pose.hurries()
 		hand_tracker.set_pace(hurry, body != null and body.has_wrist())
 		body_tracker.interval_ms = BodyTracker.HURRY_MS if hurry else BodyTracker.MIN_INTERVAL_MS
+	else:
+		hand_tracker.set_pace(false, body != null and body.has_wrist())
+		body_tracker.interval_ms = BodyTracker.MIN_INTERVAL_MS
 
 
 func _process(delta: float) -> void:
 	if recorder.recording and more.limit > 0 and recorder.seconds >= more.limit:
 		recorder.stop()
 	recenter.visible = avatar_view.is_moved()
+	controls.show_slider(_character() != CharacterStore.NONE)
 	camera_view.hold = recorder.recording or countdown.running
 	controls.show_recording(recorder.recording, int(recorder.seconds), countdown.running)
 	var signing := more.hand_sign and Time.get_ticks_msec() - _sign_ms < HandSign.GAP_MS

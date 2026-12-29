@@ -1,4 +1,4 @@
-package dev.lumi.recorder;
+package dev.luminate.recorder;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -32,17 +32,17 @@ import java.util.Locale;
  * Methods that return a String give an empty one on success, or what went wrong.
  */
 class Gallery {
-	private static final String TAG = "LumiGallery";
+	private static final String TAG = "LuminateGallery";
 	private static final String GONE = "This clip no longer exists.";
-	static final String VIDEOS = Environment.DIRECTORY_MOVIES + "/Lumi";
-	static final String PHOTOS = Environment.DIRECTORY_PICTURES + "/Lumi";
+	static final String VIDEOS = Environment.DIRECTORY_MOVIES + "/Luminate";
+	static final String PHOTOS = Environment.DIRECTORY_PICTURES + "/Luminate";
 
 	static String savePhoto(Context context, byte[] jpeg) {
 		ContentResolver resolver = context.getContentResolver();
 		Uri uri = null;
 		try {
 			ContentValues values = new ContentValues();
-			String name = "Lumi_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".jpg";
+			String name = "Luminate_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".jpg";
 			values.put(MediaStore.Images.Media.DISPLAY_NAME, name);
 			values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
 			values.put(MediaStore.Images.Media.RELATIVE_PATH, PHOTOS);
@@ -131,7 +131,7 @@ class Gallery {
 			return context.getContentResolver().delete(Uri.parse(clip), null, null) > 0 ? "" : GONE;
 		} catch (RuntimeException e) {
 			Log.e(TAG, "Could not delete " + clip, e);
-			return "Android did not allow Lumi to delete this. Delete it in your gallery.";
+			return "Android did not allow Luminate to delete this. Delete it in your gallery.";
 		}
 	}
 

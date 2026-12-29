@@ -3,7 +3,7 @@ class_name ImageReader
 ## wait for the graphics chip, about 30 ms when the phone has slowed it down, so
 ## on Android the add-on in recorder_plugin/ does it without waiting.
 
-const PLUGIN := "LumiRecorder"
+const PLUGIN := "LuminateRecorder"
 const MAX_WAIT := 20 # Frames.
 
 

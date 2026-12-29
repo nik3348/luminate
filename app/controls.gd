@@ -38,7 +38,7 @@ func _ready() -> void:
 	slider.add_theme_stylebox_override("slider", Look.box(Color(1, 1, 1, 0.25), 3, 3))
 	for area in ["grabber_area", "grabber_area_highlight"]:
 		slider.add_theme_stylebox_override(area, Look.box(Look.INK, 3, 3))
-	for icon in ["grabber", "grabber_highlight"]:
+	for icon in ["grabber", "grabber_highlight", "grabber_disabled"]:
 		slider.add_theme_icon_override(icon, _dot(40))
 	slider.value_changed.connect(size_changed.emit)
 	slider.drag_ended.connect(func(_changed: bool) -> void: size_settled.emit())
@@ -97,6 +97,12 @@ func _draw() -> void:
 ## Fills the ring of the Record button, from 0 to 1.
 func show_sign(progress: float) -> void:
 	record.held = progress
+
+
+## Dims the size slider while there is no character.
+func show_slider(on: bool) -> void:
+	slider.editable = on
+	slider.modulate.a = 1.0 if on else 0.3
 
 
 func show_recording(on: bool, seconds: int, counting := false) -> void:

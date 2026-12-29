@@ -57,6 +57,7 @@ printf '%s\n' \
 	"synthetic	$out/synthetic.png	$files/person.png" \
 	"shrug_test	$out/shrug.png	$files	$v" \
 	"delay_test" \
+	"overlay_test	$out/overlay.png	$files/person.png	$files/woman_hands.jpg" \
 	"light_test	$out/light.png	$files/person.png" \
 	"recorder" \
 	| xargs -d '\n' -P "$at_once" -I{} bash -c 'IFS=$'"'\t'"' read -ra words <<< "$1"; run "${words[@]}"' _ {}

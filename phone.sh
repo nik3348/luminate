@@ -10,7 +10,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
 saved="$root/build/phone_address" # build/ is ignored by Git.
-package=dev.lumi.app
+package=dev.luminate.app
 adb="${ADB:-$HOME/.local/bin/adb}"
 
 die() { echo "$*" >&2; exit 1; }
@@ -53,16 +53,16 @@ logs() {
 		return 1
 	fi
 	sleep "$seconds"
-	phone 10 logcat -d --pid="$pid" -s godot:V LumiRecorder:V AndroidRuntime:E | tail -60
+	phone 10 logcat -d --pid="$pid" -s godot:V LuminateRecorder:V AndroidRuntime:E | tail -60
 	[ "$(pid_of)" = "$pid" ] || { echo "$package stopped or restarted. Crash reports:"; phone 10 logcat -d -b crash -t 60; return 1; }
 }
 
 # Copies the newest recordings here. Ask their owner first.
 clip() {
-	local count="$1" folder=/sdcard/Movies/Lumi file files
+	local count="$1" folder=/sdcard/Movies/Luminate file files
 	[[ "$count" =~ ^[1-9][0-9]*$ ]] || die "How many clips? Not \"$count\"."
 	mapfile -t files < <(phone 10 shell "ls -t $folder/*.mp4 2>/dev/null | head -$count" | tr -d '\r')
-	[ "${#files[@]}" -gt 0 ] || die "No recordings in Movies/Lumi."
+	[ "${#files[@]}" -gt 0 ] || die "No recordings in Movies/Luminate."
 	mkdir -p "$root/build/clips"
 	for file in "${files[@]}"; do
 		phone 120 pull "$file" "$root/build/clips/" >/dev/null

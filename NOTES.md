@@ -1,4 +1,4 @@
-# Lumi: technical notes
+# Luminate: technical notes
 
 An Android app that records video of the user with their VRM character
 over their head, following their face. No accounts, uploads or character shop.
@@ -11,8 +11,10 @@ over their head, following their face. No accounts, uploads or character shop.
   Yellow marks what is on or chosen; red is only for recording and deleting. Pages are lists
   of `list_row.gd`. Deleting always takes two taps.
 - `recorder_plugin/`: Java source of the Android recorder add-on. `build.sh`
-  compiles it (no Gradle project of its own) into `app/addons/lumi_recorder/`.
+  compiles it (no Gradle project of its own) into `app/addons/luminate_recorder/`.
 - Characters are added through the app and copied to `user://characters/`. The CC BY sample in `app/sample/` is always available.
+  A character's name is its file name, so renaming it renames the file. "No character" (`CharacterStore.NONE`)
+  shows only the camera; hands are then tracked only for the hand sign and Show tracking.
 
 ## Build and run
     ./fetch_deps.sh                # once per checkout: GDMP and the tracking models
@@ -72,12 +74,15 @@ MediaPipe's test photos):
 Shrugging, on photos whose shoulders are moved up, and on each character:
     ./test.sh shrug_test /absolute/out.png /absolute/photos [/absolute/a.vrm ...]
 
+What tracking finds, drawn on photos (one picture each, out_0.png and so on):
+    ./test.sh overlay_test /absolute/out.png /absolute/photo.jpg [more photos]
+
 Controls (simulated touches, fake cameras):
     ./test.sh controls_test /absolute/out.png
 A camera that goes silent, is slow, or gets stuck:
     ./test.sh camera_test
 
-Characters (add, switch, remove, unusable files):
+Characters (add, switch, rename, remove, none, unusable files):
     ./test.sh characters_test /absolute/out.png /absolute/a.vrm /absolute/b.vrm
 
 ## Setup
@@ -335,9 +340,14 @@ Characters (add, switch, remove, unusable files):
 - Measured on the phone with a full-body stock photo fed to every tracker: app
   59-60 fps, face 24-30, body 15 and hands 10 times a second.
 
+- More > Show tracking draws MediaPipe's landmarks over the character (`tracking_overlay.gd`), each
+  result on the picture it came from: face white, body yellow and fainter where the model only
+  guesses, the person's left hand cyan and right hand pink. It is outside the video, like the controls.
+  The trackers collect landmarks only while it is on (`ImageWorker.keep_points`).
+
 ## Not done or not checked yet
 - On the phone: whether the camera opens after it was refused and then allowed in Settings, and
-  whether the first recording after the microphone question says "Lumi is not on screen."
+  whether the first recording after the microphone question says "Luminate is not on screen."
 - Hands that come closer, by a real person: how steady their distance is.
 - Shrugging by a real person: whether nodding or leaning forwards sets it off.
 - Eye direction on the phone, and with a VRM 1.0 character that has eye bones.

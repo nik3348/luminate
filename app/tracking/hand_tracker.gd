@@ -31,6 +31,8 @@ class Hand:
 	## to 1. Set by AvatarView, which knows how far away the user is.
 	var ahead := 0.0
 	var trust := 0.0
+	## All landmarks as fractions of the picture's size, if ImageWorker.keep_points is on.
+	var points: PackedVector2Array
 
 var _task := MediaPipeHandLandmarker.new()
 var _found_ms := -REST_AFTER_MS # When a hand was last found.
@@ -76,6 +78,7 @@ func _detect(input: MediaPipeImage, ms: int) -> Variant:
 		for landmark in result.hand_world_landmarks[i].landmarks:
 			hand.joints.append(BodyTracker._point(landmark))
 		hand.metre = _scale(result.hand_landmarks[i].landmarks, hand.joints)
+		hand.points = _points(result.hand_landmarks[i].landmarks)
 		hands.append(hand)
 	return hands
 

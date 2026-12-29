@@ -69,6 +69,10 @@ class Body:
 	var metre: float
 	## From the eyes to the ankles in metres, as if standing straight.
 	var height: float
+	## All landmarks as fractions of the picture's size, if ImageWorker.keep_points is on.
+	var points: PackedVector2Array
+	## And how certain each is, from 0 to 1.
+	var points_seen: PackedFloat32Array
 
 	## Whether a wrist is in the picture, even if something hides it.
 	func has_wrist() -> bool:
@@ -122,6 +126,10 @@ func _detect(input: MediaPipeImage, ms: int) -> Variant:
 	body.left_leg = _leg(LEFT_LEG, on_image, in_space)
 	body.right_leg = _leg(RIGHT_LEG, on_image, in_space)
 	_measure(body, on_image, in_space)
+	body.points = _points(on_image)
+	if body.points:
+		for landmark in on_image:
+			body.points_seen.append(_seen(landmark))
 	return body
 
 

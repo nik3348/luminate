@@ -144,7 +144,7 @@ func start(position_wanted := CameraFeed.FEED_FRONT) -> void:
 	if not Permissions.has("CAMERA"):
 		status_changed.emit("Waiting for camera permission...")
 	if not await Permissions.ask(get_tree(), "CAMERA"):
-		status_changed.emit("Camera permission denied. Allow it in Settings > Apps > Lumi.")
+		status_changed.emit("Camera permission denied. Allow it in Settings > Apps > Luminate.")
 		return
 	CameraServer.monitoring_feeds = true
 	for f in CameraServer.feeds():
@@ -369,7 +369,7 @@ func _process(delta: float) -> void:
 	_silent += minf(delta, 0.25) # The first frame after a pause can be very long.
 	if _worker and _silent > STUCK and not _failed and not _paused:
 		_failed = true
-		status_changed.emit("The camera does not answer. If this stays, close Lumi and open it again.")
+		status_changed.emit("The camera does not answer. If this stays, close Luminate and open it again.")
 	if _silent > STALL and _wanted and _worker == null and not _paused:
 		_reopen = true
 		_switch()

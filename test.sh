@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run a desktop test: ./test.sh legs_test /absolute/out.png [more arguments]
 # Its window opens on a hidden display if Xvfb is installed, and otherwise in the
-# middle of the second monitor, out of the user's way. LUMI_SCREEN=0 shows it on the
-# first monitor, and LUMI_SCREEN=1 on the second. Each test has its own data folder in
+# middle of the second monitor, out of the user's way. LUMINATE_SCREEN=0 shows it on the
+# first monitor, and LUMINATE_SCREEN=1 on the second. Each test has its own data folder in
 # build/test/data/, so it cannot touch the user's settings or another test's.
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
@@ -12,7 +12,7 @@ export XDG_DATA_HOME="$root/build/test/data/$name"
 mkdir -p "$XDG_DATA_HOME"
 exec 9>"$XDG_DATA_HOME/.lock"
 flock -w 60 9 || { echo "$name is already running." >&2; exit 1; }
-if [ -z "${LUMI_SCREEN:-}" ] && command -v Xvfb >/dev/null; then
+if [ -z "${LUMINATE_SCREEN:-}" ] && command -v Xvfb >/dev/null; then
 	number="$XDG_DATA_HOME/display"
 	: > "$number"
 	# WSL keeps the usual folder for display sockets read-only, hence "local". Closing
@@ -25,7 +25,7 @@ if [ -z "${LUMI_SCREEN:-}" ] && command -v Xvfb >/dev/null; then
 	DISPLAY=":$(cat "$number")"
 	export DISPLAY
 	unset WAYLAND_DISPLAY
-	LUMI_SCREEN=0
+	LUMINATE_SCREEN=0
 fi
-timeout 100 "${GODOT:-$HOME/.local/bin/godot}" --path "$root/app" --screen "${LUMI_SCREEN:-1}" \
+timeout 100 "${GODOT:-$HOME/.local/bin/godot}" --path "$root/app" --screen "${LUMINATE_SCREEN:-1}" \
 	--rendering-driver opengl3 --audio-driver Dummy --resolution 540x1206 "res://test/$name.tscn" -- "$@"

@@ -14,10 +14,10 @@ func _exit_tree() -> void:
 
 class RecorderExport extends EditorExportPlugin:
 	func _get_name() -> String:
-		return "LumiRecorder"
+		return "LuminateRecorder"
 
 	func _supports_platform(platform: EditorExportPlatform) -> bool:
 		return platform is EditorExportPlatformAndroid
 
 	func _get_android_libraries(_platform: EditorExportPlatform, _debug: bool) -> PackedStringArray:
-		return ["lumi_recorder/lumi_recorder.aar"]
+		return ["luminate_recorder/luminate_recorder.aar"]

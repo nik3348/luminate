@@ -1,4 +1,4 @@
-package dev.lumi.recorder;
+package dev.luminate.recorder;
 
 import android.opengl.GLES30;
 

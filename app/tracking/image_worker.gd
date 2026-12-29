@@ -8,6 +8,10 @@ extends Node
 var detect_ms := 0.0
 ## How old it was when its result was ready. CameraView.HOLD_MS should not be much less.
 var age_ms := 0
+## When the image of the last result was taken.
+var result_ms := 0
+## Whether results also hold all landmarks, for TrackingOverlay.
+var keep_points := false
 ## The least time between two images, for is_due().
 var interval_ms := 0
 var _last_ms := 0 # When the last image came.
@@ -49,6 +53,16 @@ func submit(image: Image, ms: int) -> void:
 	_mutex.unlock()
 	if not waiting:
 		_wake.post()
+
+
+## Where landmarks are, as fractions of the whole image, of which `part` was searched. Empty
+## unless they are wanted.
+func _points(landmarks: Array, part := Rect2(0, 0, 1, 1)) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	if keep_points:
+		for landmark: MediaPipeNormalizedLandmark in landmarks:
+			points.append(part.position + Vector2(landmark.x, landmark.y) * part.size)
+	return points
 
 
 ## Prepares the task, on the thread. Returns whether that worked.
@@ -109,4 +123,5 @@ func _run() -> void:
 func _finish(result: Variant, ms: float, image_ms: int) -> void:
 	detect_ms = ms
 	age_ms = Time.get_ticks_msec() - image_ms
+	result_ms = image_ms
 	_publish(result)

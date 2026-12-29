@@ -1,4 +1,4 @@
-# Lumi
+# Luminate
 
 An Android app that films you as your own VRM character. The character is drawn over you in
 the live camera picture and copies your face, head, arms, hands and legs. Everything runs
@@ -48,5 +48,5 @@ How it works, and why, is in [NOTES.md](NOTES.md).
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe) models, downloaded by `fetch_deps.sh` | Google | Apache 2.0 |
 
 ## Licence
-Lumi's own code is under the [MIT licence](LICENSE): use and change it as you like, but keep
+Luminate's own code is under the [MIT licence](LICENSE): use and change it as you like, but keep
 the copyright notice. Everything in the table above keeps its own licence.

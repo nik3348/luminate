@@ -2,7 +2,7 @@
 first, and checks that the video frame is upright and shows the right part."""
 import ctypes as c, pathlib, re, sys
 
-java = (pathlib.Path(__file__).parent.parent / "src/dev/lumi/recorder/EncoderSurface.java").read_text()
+java = (pathlib.Path(__file__).parent.parent / "src/dev/luminate/recorder/EncoderSurface.java").read_text()
 
 def shader(name):
     body = re.search(r"String %s = (.*?);\n\tprivate" % name, java, re.S).group(1)

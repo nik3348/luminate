@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Compile the recorder add-on into app/addons/lumi_recorder/lumi_recorder.aar.
+# Compile the recorder add-on into app/addons/luminate_recorder/luminate_recorder.aar.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(dirname "$here")"
-out="$root/app/addons/lumi_recorder/lumi_recorder.aar"
+out="$root/app/addons/luminate_recorder/luminate_recorder.aar"
 if [ -f "$out" ] && [ -z "$(find "$here" -type f -newer "$out")" ]; then
 	exit 0
 fi

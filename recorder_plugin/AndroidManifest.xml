@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.lumi.recorder">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.luminate.recorder">
     <uses-sdk android:minSdkVersion="29" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application>
         <meta-data
-            android:name="org.godotengine.plugin.v2.LumiRecorder"
-            android:value="dev.lumi.recorder.LumiRecorder" />
+            android:name="org.godotengine.plugin.v2.LuminateRecorder"
+            android:value="dev.luminate.recorder.LuminateRecorder" />
     </application>
 </manifest>

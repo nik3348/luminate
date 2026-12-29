@@ -24,6 +24,8 @@ class Face:
 	var rotation: Quaternion
 	## MediaPipe expression scores from 0 to 1, by name, such as "jawOpen".
 	var shapes: Dictionary
+	## All landmarks as fractions of the picture's size, if ImageWorker.keep_points is on.
+	var points: PackedVector2Array
 
 var _task := MediaPipeFaceLandmarker.new()
 var _region := WHOLE # Part of the image to search, as a fraction of its size.
@@ -89,6 +91,7 @@ func _read(result: MediaPipeFaceLandmarkerResult) -> Face:
 		return null
 	var face := Face.new()
 	var points: Array = result.face_landmarks[0].landmarks
+	face.points = _points(points, _used)
 	var a = points[RIGHT_EYE_OUTER]
 	var b = points[LEFT_EYE_OUTER]
 	face.eyes = _used.position + Vector2(a.x + b.x, a.y + b.y) / 2.0 * _used.size

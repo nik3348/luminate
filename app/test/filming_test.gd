@@ -9,7 +9,7 @@ var cbcr := Image.create(32, 18, false, Image.FORMAT_RG8)
 
 
 func _ready() -> void:
-	Engine.register_singleton("LumiRecorder", fake)
+	Engine.register_singleton("LuminateRecorder", fake)
 	_set_up()
 	# Every corner of the picture has its own brightness, to notice a wrong way up.
 	for x in 64:
@@ -49,10 +49,13 @@ func _options() -> void:
 	await _press(main.controls.more)
 	check("More opens", main.more.visible)
 	check("the hand sign is off by default", not main.more.hand_sign)
+	check("so is the tracking view", not main.overlay.visible and not main.tracker.keep_points)
 	await _press(main.more.buttons.countdown)
 	await _press(main.more.buttons.limit)
 	await _press(main.more.buttons.hand_sign)
 	await _press(main.more.buttons.room_light)
+	await _press(main.more.buttons.show_tracking)
+	check("the tracking view turns on", main.overlay.visible and main.tracker.keep_points and main.body_tracker.keep_points and main.hand_tracker.keep_points)
 	check("options change: %s" % main.more.buttons.countdown.value.text, main.more.countdown == 3 and main.more.limit == 15 and main.more.hand_sign)
 	await _frames(2)
 	_picture("_more")
@@ -61,6 +64,7 @@ func _options() -> void:
 	main = await _launch()
 	await _show(main, y, cbcr)
 	check("options survive a restart", main.more.countdown == 3 and main.more.limit == 15 and main.more.hand_sign and not main.more.room_light and main.more.buttons.countdown.value.text == "3 s")
+	check("so does the tracking view", main.overlay.visible and main.tracker.keep_points)
 	await _press(main.controls.more)
 	main.notification(NOTIFICATION_WM_GO_BACK_REQUEST)
 	check("back closes More", not main.more.visible)
@@ -103,7 +107,7 @@ func _recording() -> void:
 			and fake.drawn == RenderingServer.texture_get_native_handle(RenderingServer.viewport_get_texture(main.stage.get_viewport_rid())))
 	check("it stops by itself", fake.calls.count("stop") == 1 and not main.recorder.recording)
 	await _wait(FakeRecorder.SAVING)
-	check("it says where the video is: %s" % main.status.text, main.status.text.contains("Movies/Lumi"))
+	check("it says where the video is: %s" % main.status.text, main.status.text.contains("Movies/Luminate"))
 	main.more.limit = 0
 	await _press(main.controls.record)
 	await _wait(1.0)
@@ -133,7 +137,7 @@ func _photos() -> void:
 	image.load_jpg_from_buffer(fake.photo)
 	check("the photo is the picture's area, %s" % image.get_size(), image.get_size() == Vector2i(main.camera_view.image_rect().size))
 	_picture("_saved")
-	check("it says where the photo is: %s" % main.status.text, main.status.text == "Photo saved in Pictures/Lumi")
+	check("it says where the photo is: %s" % main.status.text, main.status.text == "Photo saved in Pictures/Luminate")
 	var shown := get_viewport().get_texture().get_image()
 	var scale := Vector2(shown.get_size()) / main.size
 	var place: Rect2 = main.frame.area

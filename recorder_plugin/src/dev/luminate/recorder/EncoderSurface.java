@@ -1,4 +1,4 @@
-package dev.lumi.recorder;
+package dev.luminate.recorder;
 
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;

@@ -150,6 +150,18 @@ func show_model(new_model: Node3D) -> bool:
 	return true
 
 
+## Shows no character.
+func clear() -> void:
+	if model:
+		model.queue_free()
+	model = null
+	skeleton = null
+	expressions = null
+	gaze = null
+	body_pose = null
+	_heads.clear()
+
+
 ## Follows a tracked face. `image_rect` is where the camera image is on screen.
 ## With no face, the body places the head. With no body either, the character
 ## holds its last pose with a neutral expression, and soon leaves.
@@ -164,6 +176,8 @@ func follow(face: FaceTracker.Face, image_rect: Rect2) -> void:
 
 
 func _found_head(ms: int, screen: Vector2, span: float, turn: Quaternion, scores := {}) -> void:
+	if model == null: # Nothing would take them out of the list.
+		return
 	if _heads and ms < _heads[-1].ms: # The body's and the face's results can cross.
 		return
 	var head := Head.new()
@@ -228,6 +242,8 @@ static func _half_view() -> float:
 
 ## Moves the character by a distance in this view's own pixels.
 func drag(pixels: Vector2) -> void:
+	if model == null:
+		return
 	if body_pose and body_pose.legs.is_whole():
 		nudge_whole = _keep_inside(nudge_whole + pixels / size.y * _span)
 	else:
@@ -241,7 +257,7 @@ func nudge_name() -> String:
 
 ## Whether the user has clearly moved or resized the character.
 func is_moved() -> bool:
-	return get(nudge_name()).length() > 1.0 or not is_equal_approx(size_factor, 1.0)
+	return model != null and (get(nudge_name()).length() > 1.0 or not is_equal_approx(size_factor, 1.0))
 
 
 ## Shortens a nudge that would move the character's eyes out of the picture.

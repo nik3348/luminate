@@ -7,7 +7,7 @@ extends Node
 ## The recording has ended. `error` is empty if the video was saved.
 signal finished(error: String)
 
-const PLUGIN := "LumiRecorder"
+const PLUGIN := "LuminateRecorder"
 const WIDTH := 1080
 
 var recording := false
@@ -32,7 +32,7 @@ func prepare() -> String:
 	if _plugin == null:
 		return "Recording only works on Android."
 	if not await Permissions.ask(get_tree(), "RECORD_AUDIO"):
-		return "Microphone permission denied. Allow it in Settings > Apps > Lumi."
+		return "Microphone permission denied. Allow it in Settings > Apps > Luminate."
 	return ""
 
 

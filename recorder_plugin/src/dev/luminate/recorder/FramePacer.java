@@ -1,4 +1,4 @@
-package dev.lumi.recorder;
+package dev.luminate.recorder;
 
 /** Picks which of the app's frames go into the video, to get a steady number a second. */
 class FramePacer {

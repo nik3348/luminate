@@ -1,4 +1,4 @@
-package dev.lumi.recorder;
+package dev.luminate.recorder;
 
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -22,13 +22,13 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Records a Godot texture plus microphone sound to an MP4 in Movies/Lumi.
+ * Records a Godot texture plus microphone sound to an MP4 in Movies/Luminate.
  *
  * Everything here is called from GDScript. With Godot's OpenGL
  * renderer that is the render thread, where Godot's EGL context is current.
  */
-public class LumiRecorder extends GodotPlugin {
-	private static final String TAG = "LumiRecorder";
+public class LuminateRecorder extends GodotPlugin {
+	private static final String TAG = "LuminateRecorder";
 	private static final SignalInfo FINISHED = new SignalInfo("finished", String.class);
 	private static final int FPS = 30;
 
@@ -44,13 +44,13 @@ public class LumiRecorder extends GodotPlugin {
 	private Thread finishing;
 	private final TextureReader reader = new TextureReader();
 
-	public LumiRecorder(Godot godot) {
+	public LuminateRecorder(Godot godot) {
 		super(godot);
 	}
 
 	@Override
 	public String getPluginName() {
-		return "LumiRecorder";
+		return "LuminateRecorder";
 	}
 
 	@Override
@@ -68,13 +68,13 @@ public class LumiRecorder extends GodotPlugin {
 			return "Already recording.";
 		}
 		if (inBackground) { // Nothing would stop it there.
-			return "Lumi is not on screen.";
+			return "Luminate is not on screen.";
 		}
 		releaseSurface(); // Left over if the app was paused while recording.
 		try {
 			Context context = getActivity();
 			ContentValues values = new ContentValues();
-			String name = "Lumi_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".mp4";
+			String name = "Luminate_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".mp4";
 			values.put(MediaStore.Video.Media.DISPLAY_NAME, name);
 			values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
 			values.put(MediaStore.Video.Media.RELATIVE_PATH, Gallery.VIDEOS);
@@ -244,7 +244,7 @@ public class LumiRecorder extends GodotPlugin {
 			boolean closed = closeFile(endingFile, endingUri, saved);
 			emitSignal(FINISHED, !saved ? (filmed < 2 ? "Nothing was recorded." : "The video could not be saved. Is the phone's storage full?")
 					: closed ? problem : "The video could not be saved to the gallery.");
-		}, "LumiRecorderStop");
+		}, "LuminateRecorderStop");
 		finishing.start();
 	}
 

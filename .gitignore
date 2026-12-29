@@ -6,7 +6,7 @@ build/
 /app/addons/GDMP/
 /app/tracking/*.task
 # Built or installed by build.sh
-/app/addons/lumi_recorder/lumi_recorder.aar*
+/app/addons/luminate_recorder/luminate_recorder.aar*
 /app/android/
 # Personal notes and working plans.
 *.local.md

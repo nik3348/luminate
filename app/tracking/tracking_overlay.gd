@@ -1,7 +1,8 @@
 class_name TrackingOverlay
 extends Control
 ## Draws what MediaPipe found over the picture, for debugging: the face in white, the body
-## in yellow, and hands in cyan (the person's left) or pink (right).
+## in yellow, and hands in cyan (the person's left) or pink (right). Above it is a table of how
+## sure and how fast the models are, and how often each lost what it followed.
 
 ## Older results than this, compared with the picture on screen, are not drawn. Longer than
 ## HandTracker.REST_MS, or hands would flicker.
@@ -21,6 +22,11 @@ var shown_ms := 0:
 	set(value):
 		shown_ms = value
 		queue_redraw()
+## Texts about each kind's speed, for the table.
+var speeds := {}
+## How often each kind was lost since this was switched on, and how many there were last.
+var _lost := {"face": 0, "body": 0, "hands": 0}
+var _had := {"face": 0, "body": 0, "hands": 0}
 var _waiting := {} # Lists of [ms, result], by kind.
 
 
@@ -31,10 +37,16 @@ func _ready() -> void:
 
 ## Takes a tracker's result for the picture of `ms`. Null means that nothing was found.
 func add(kind: String, ms: int, result: Variant) -> void:
-	if visible:
-		_waiting.get_or_add(kind, []).append([ms, result])
-	else:
+	if not visible:
 		_waiting.clear()
+		for each: String in _lost:
+			_lost[each] = 0
+			_had[each] = 0
+		return
+	_waiting.get_or_add(kind, []).append([ms, result])
+	var count: int = result.size() if result is Array else int(result != null)
+	_lost[kind] += maxi(_had[kind] - count, 0)
+	_had[kind] = count
 
 
 ## The result that belongs to the picture on screen, or null.
@@ -47,7 +59,39 @@ func current(kind: String) -> Variant:
 	return list[0][1]
 
 
+## The table: a text for each kind, and whether there is one now.
+func lines() -> Array:
+	var body: BodyTracker.Body = current("body")
+	var arms := ""
+	if body and body.points_seen:
+		for side in [["left", BodyTracker.LEFT], ["right", BodyTracker.RIGHT]]:
+			arms += "   %s wrist %.2f%s" % [side[0], body.points_seen[side[1][2]], " HELD BACK" if side[0] in body.doubted else ""]
+	var found: Variant = current("hands")
+	var hands := ""
+	for hand: HandTracker.Hand in found if found else []:
+		hands += "   %s %.2f" % ["left" if hand.is_left else "right", hand.score]
+	return [["Face" + _numbers("face"), current("face") != null], ["Body" + _numbers("body") + arms, body != null],
+			["Hands" + _numbers("hands") + hands, hands != ""]]
+
+
+func _numbers(kind: String) -> String:
+	return "   %s   lost %d" % [speeds.get(kind, ""), _lost[kind]]
+
+
+func _draw_table() -> void:
+	const SIZE := 20
+	const LINE := 28.0
+	var table := lines()
+	var corner := Vector2(area.position.x, maxf(area.position.y, 90.0)) # Clear of the phone's front camera.
+	draw_rect(Rect2(corner, Vector2(area.size.x, LINE * table.size() + 12.0)), Color(Look.NIGHT, 0.7))
+	for i in table.size():
+		draw_string(get_theme_default_font(), corner + Vector2(12, LINE * (i + 1)), table[i][0], HORIZONTAL_ALIGNMENT_LEFT,
+				area.size.x - 24.0, SIZE, Look.INK if table[i][1] else Look.RED)
+
+
 func _draw() -> void:
+	if not area.has_area():
+		return
 	var face: FaceTracker.Face = current("face")
 	if face:
 		_dots(face.points, Color.WHITE, 2.0)
@@ -60,6 +104,7 @@ func _draw() -> void:
 			var color := LEFT if hand.is_left else RIGHT
 			_lines(hand.points, HAND_LINES, color)
 			_dots(hand.points, color, 8.0)
+	_draw_table()
 
 
 func _place(point: Vector2) -> Vector2:

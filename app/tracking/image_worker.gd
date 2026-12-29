@@ -70,7 +70,7 @@ func _open_task(_options: MediaPipeTaskBaseOptions) -> bool:
 	return false
 
 
-## Path of the model file.
+## Path of the model file. If it changes, the task is opened again before the next image.
 func _model() -> String:
 	return ""
 
@@ -90,12 +90,19 @@ func _publish(_result: Variant) -> void:
 	pass
 
 
-func _run() -> void:
+func _open(model: String) -> bool:
 	var options := MediaPipeTaskBaseOptions.new()
 	options.delegate = MediaPipeTaskBaseOptions.DELEGATE_CPU
-	options.model_asset_buffer = FileAccess.get_file_as_bytes(_model())
-	if not _open_task(options):
-		push_error("Tracking could not start: " + _model())
+	options.model_asset_buffer = FileAccess.get_file_as_bytes(model)
+	if _open_task(options):
+		return true
+	push_error("Tracking could not start: " + model)
+	return false
+
+
+func _run() -> void:
+	var model := _model()
+	if not _open(model):
 		return
 	var last_ms := -1
 	while true:
@@ -108,6 +115,10 @@ func _run() -> void:
 		_mutex.unlock()
 		if stop:
 			return
+		if model != _model():
+			model = _model()
+			if not _open(model):
+				return
 		image = _prepare(image)
 		image.convert(Image.FORMAT_RGB8)
 		_aspect = float(image.get_height()) / image.get_width()

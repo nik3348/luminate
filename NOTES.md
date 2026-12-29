@@ -77,6 +77,9 @@ Shrugging, on photos whose shoulders are moved up, and on each character:
 What tracking finds, drawn on photos (one picture each, out_0.png and so on):
     ./test.sh overlay_test /absolute/out.png /absolute/photo.jpg [more photos]
 
+Arms that the body model cannot have right:
+    ./test.sh arm_check_test
+
 Controls (simulated touches, fake cameras):
     ./test.sh controls_test /absolute/out.png
 A camera that goes silent, is slow, or gets stuck:
@@ -345,7 +348,27 @@ Characters (add, switch, rename, remove, none, unusable files):
   guesses, the person's left hand cyan and right hand pink. It is outside the video, like the controls.
   The trackers collect landmarks only while it is on (`ImageWorker.keep_points`).
 
+- More > Body tracking switches between MediaPipe's lite, full and heavy pose models (6, 9 and 31 MB, all in
+  the app). `ImageWorker` opens the new one on its thread. The face and hand models have one size. The log
+  names the one in use, with its time. Results later than `CameraView.HOLD_MS` make the character lag.
+
+- Its table shows each model's speed, how often it lost what it followed since it was switched on, the body
+  model's visibility of the wrists, and the hand model's certainty about left or right. MediaPipe gives no
+  other score for a hand, and none for a face. A line is red while there is nothing.
+- `arm_check.gd` keeps the body model's worst mistakes off the character: an upper arm or forearm under 10 cm, or a
+  wrist that jumps over 0.3 picture widths until 4 results in a row agree. The last good arm stands in for 0.4 s,
+  then the arm is lost, except its shoulder, so that it can still reach for a found hand. The landmarks on
+  screen stay as MediaPipe gave them, and the table says HELD BACK. Measured on 3 s of moving, blurred test
+  photos: jumps fell from 18 to 2 (lite) and 16 to 3 (full), none in plain view was held back. It does not make a
+  pose right that the model has wrong all along.
+- Body models with the arms over the face, on those pictures: lite lost the body in 27 of 90, full in none, heavy in 26.
+  On the ARM computer they take 21, 31 and 119 ms.
+- MediaPipe's cut-offs stay at 0.5. For hands, 0.2 to 0.5 changed at most 2 of 30 pictures. For the body, 0.3
+  changed nothing, and 0.7 made full lose it in 33 of 45.
+
 ## Not done or not checked yet
+- Whether `ArmCheck` ever holds back an arm behind the back, which the model may see as very short.
+- Speed and steadiness of the full and heavy body models on the phone.
 - On the phone: whether the camera opens after it was refused and then allowed in Settings, and
   whether the first recording after the microphone question says "Luminate is not on screen."
 - Hands that come closer, by a real person: how steady their distance is.

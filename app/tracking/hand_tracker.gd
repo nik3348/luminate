@@ -18,6 +18,8 @@ class Hand:
 	var ms := 0 # When its picture was taken.
 	## Whether it looks like the left hand of the person in the picture.
 	var is_left: bool
+	## How certain the model is of that, from 0.5 to 1. It gives no other score for a hand.
+	var score := 0.0
 	## Position of the wrist, in widths of the picture.
 	var wrist: Vector2
 	## And of the knuckle where the middle finger starts, the middle of an open hand.
@@ -73,6 +75,7 @@ func _detect(input: MediaPipeImage, ms: int) -> Variant:
 		var hand := Hand.new()
 		hand.ms = ms
 		hand.is_left = result.handedness[i].categories[0].category_name == "Left"
+		hand.score = result.handedness[i].categories[0].score
 		hand.wrist = BodyTracker.in_widths(result.hand_landmarks[i].landmarks[0], _aspect)
 		hand.knuckle = BodyTracker.in_widths(result.hand_landmarks[i].landmarks[9], _aspect)
 		for landmark in result.hand_world_landmarks[i].landmarks:

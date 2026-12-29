@@ -12,9 +12,11 @@ func _ready() -> void:
 	add_child(picture)
 	add_child(overlay)
 	_timing()
+	_table()
 	var args := OS.get_cmdline_user_args()
 	for i in range(1, args.size()):
 		await _photo(args[i], args[0].replace(".png", "_%d.png" % (i - 1)))
+	await _models(args[1])
 	finish()
 
 
@@ -35,6 +37,51 @@ func _timing() -> void:
 	overlay.show()
 	overlay.shown_ms = 2100
 	check("nothing is kept while it is off", overlay.current("face") == null)
+
+
+func _table() -> void:
+	var hand := HandTracker.Hand.new()
+	hand.score = 0.75
+	for count in [2, 1, 0, 0, 2, 0]:
+		var hands := []
+		hands.resize(count)
+		hands.fill(hand)
+		overlay.add("hands", 2200, hands)
+	var body := BodyTracker.Body.new()
+	body.points_seen.resize(33)
+	body.points_seen[15] = 0.5
+	body.doubted.append("left")
+	overlay.add("body", 2200, body)
+	overlay.shown_ms = 2200
+	var table := overlay.lines()
+	check("every lost hand counts once: %s" % table[2][0], table[2][0].contains("lost 4") and not table[2][1])
+	check("an arm that is held back is named: %s" % table[1][0], table[1][0].contains("left wrist 0.50 HELD BACK   right wrist 0.00") and table[1][1])
+	overlay.add("hands", 2300, [hand])
+	overlay.shown_ms = 2300
+	check("a hand has its score: %s" % overlay.lines()[2][0], overlay.lines()[2][0].contains("right 0.75") and overlay.lines()[2][1])
+	overlay.hide()
+	overlay.add("hands", 2400, [])
+	overlay.show()
+	check("switching it off forgets the losses", overlay.lines()[2][0].contains("lost 0"))
+
+
+## Changes the size of the body model while tracking runs.
+func _models(path: String) -> void:
+	var image := Image.load_from_file(path)
+	image.convert(Image.FORMAT_RGB8)
+	var tracker := BodyTracker.new()
+	add_child(tracker)
+	var used := []
+	for size in [0, 1, 2, 0]:
+		tracker.model = size
+		var body: BodyTracker.Body
+		for i in 4:
+			tracker.submit(image.duplicate(), Time.get_ticks_msec())
+			body = await tracker.tracked
+		used.append(tracker._task)
+		check("the %s model finds the body, %.0f ms" % [BodyTracker.MODELS[size], tracker.detect_ms], body != null and body.is_seen())
+	check("each was opened anew", used[0] != used[1] and used[1] != used[2] and used[2] != used[3])
+	tracker.queue_free()
 
 
 func _photo(path: String, out: String) -> void:
@@ -63,6 +110,7 @@ func _photo(path: String, out: String) -> void:
 		check("so is the hand", (found.hands[0].points[0] * Vector2(1, aspect)).distance_to(found.hands[0].wrist) < 0.001)
 	var room := get_viewport().get_visible_rect().size
 	overlay.area = Rect2(Vector2.ZERO, Vector2(image.get_size()) * minf(room.x / image.get_width(), room.y / image.get_height()))
+	overlay.speeds = {"face": "24/s 31 ms", "body": "full 15/s 45 ms", "hands": "10/s 38 ms"}
 	overlay.shown_ms = 3000
 	picture.texture = ImageTexture.create_from_image(image)
 	picture.size = overlay.area.size

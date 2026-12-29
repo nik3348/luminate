@@ -18,6 +18,8 @@ var hand_sign := false
 var room_light := true
 ## Whether what tracking found is drawn over the picture.
 var show_tracking := false
+## Which of BodyTracker.MODELS finds the body.
+var body_model := 0
 var buttons := {}
 
 
@@ -40,6 +42,9 @@ func _ready() -> void:
 	_add("show_tracking", ListRow.new("Show tracking", "What MediaPipe finds, on screen only"), func() -> void:
 		show_tracking = not show_tracking
 		_change())
+	_add("body_model", ListRow.new("Body tracking", "Full and Heavy are more accurate, but slower"), func() -> void:
+		body_model = (body_model + 1) % BodyTracker.MODELS.size()
+		_change())
 	buttons.close = close
 	show_values()
 
@@ -50,6 +55,7 @@ func show_values() -> void:
 	buttons.hand_sign.show_value("On" if hand_sign else "Off", hand_sign)
 	buttons.room_light.show_value("On" if room_light else "Off", room_light)
 	buttons.show_tracking.show_value("On" if show_tracking else "Off", show_tracking)
+	buttons.body_model.show_value(BodyTracker.MODELS[body_model].capitalize(), body_model > 0)
 
 
 func _add(name_: String, row: ListRow, pressed: Callable) -> void:

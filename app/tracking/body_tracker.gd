@@ -7,6 +7,8 @@ signal tracked(body: Body)
 
 ## Bodies move slower than faces, and this leaves time for face tracking.
 const MIN_INTERVAL_MS := 45
+## MediaPipe's sizes of the model. A larger one is more accurate, but slower.
+const MODELS := ["lite", "full", "heavy"]
 ## But every picture counts while an arm moves fast.
 const HURRY_MS := 25
 ## MediaPipe's numbers for the shoulder, elbow and wrist.
@@ -27,6 +29,9 @@ class Arm:
 	## Directions along the upper arm and the forearm.
 	var upper: Vector3
 	var lower: Vector3
+	## How long the model thinks they are, in metres. 0 if unknown.
+	var upper_length := 0.0
+	var lower_length := 0.0
 	## How certain it is, from 0 to 1, that the picture shows them.
 	var upper_seen := 0.0
 	var lower_seen := 0.0
@@ -73,6 +78,8 @@ class Body:
 	var points: PackedVector2Array
 	## And how certain each is, from 0 to 1.
 	var points_seen: PackedFloat32Array
+	## The arms, "left" and "right", that ArmCheck did not believe.
+	var doubted: PackedStringArray
 
 	## Whether a wrist is in the picture, even if something hides it.
 	func has_wrist() -> bool:
@@ -86,7 +93,9 @@ class Body:
 				most = maxf(most, leg.seen[0])
 		return most > 0.5
 
-var _task := MediaPipePoseLandmarker.new()
+## Which of MODELS to use. Can change at any time.
+var model := 0
+var _task: MediaPipePoseLandmarker
 
 
 func _init() -> void:
@@ -94,10 +103,11 @@ func _init() -> void:
 
 
 func _model() -> String:
-	return "res://tracking/pose_landmarker_lite.task"
+	return "res://tracking/pose_landmarker_%s.task" % MODELS[model]
 
 
 func _open_task(options: MediaPipeTaskBaseOptions) -> bool:
+	_task = MediaPipePoseLandmarker.new() # A used one keeps its old model.
 	return _task.initialize(options, MediaPipeVisionTask.RUNNING_MODE_VIDEO, 1, 0.5, 0.5, 0.5, false)
 
 
@@ -204,6 +214,8 @@ static func _arm(joints: Array, on_image: Array, in_space: Array) -> Arm:
 	var wrist := _point(in_space[joints[2]])
 	arm.upper = (elbow - shoulder).normalized()
 	arm.lower = (wrist - elbow).normalized()
+	arm.upper_length = shoulder.distance_to(elbow)
+	arm.lower_length = elbow.distance_to(wrist)
 	arm.upper_seen = minf(_seen(on_image[joints[0]]), _seen(on_image[joints[1]]))
 	arm.lower_seen = minf(arm.upper_seen, _seen(on_image[joints[2]]))
 	return arm

@@ -11,6 +11,7 @@ var recorder := VideoRecorder.new()
 var tracker := FaceTracker.new()
 var body_tracker := BodyTracker.new()
 var hand_tracker := HandTracker.new()
+var arm_check := ArmCheck.new()
 var frame := PictureFrame.new()
 var overlay := TrackingOverlay.new()
 var controls := Controls.new()
@@ -117,7 +118,7 @@ func _ready() -> void:
 	controls.more_pressed.connect(more.show)
 	controls.slider.drag_started.connect(_stop_gliding)
 	more.changed.connect(_save)
-	more.changed.connect(_show_tracking)
+	more.changed.connect(_set_tracking)
 	more.clips_pressed.connect(func() -> void:
 		clips.refresh()
 		clips.show())
@@ -132,8 +133,9 @@ func _ready() -> void:
 	more.hand_sign = settings.get_value("filming", "hand_sign", false)
 	more.room_light = settings.get_value("filming", "room_light", true)
 	more.show_tracking = settings.get_value("debug", "show_tracking", false)
+	more.body_model = clampi(settings.get_value("tracking", "body_model", 0), 0, BodyTracker.MODELS.size() - 1)
 	more.show_values()
-	_show_tracking()
+	_set_tracking()
 	controls.slider.value = settings.get_value("avatar", "size", 1.0)
 	avatar_view.size_factor = controls.slider.value # It sends no signal for the value it starts with.
 	camera_view.status_changed.connect(func(text: String) -> void:
@@ -423,11 +425,13 @@ func _save() -> void:
 	settings.set_value("filming", "hand_sign", more.hand_sign)
 	settings.set_value("filming", "room_light", more.room_light)
 	settings.set_value("debug", "show_tracking", more.show_tracking)
+	settings.set_value("tracking", "body_model", more.body_model)
 	settings.save(SETTINGS)
 
 
-func _show_tracking() -> void:
+func _set_tracking() -> void:
 	overlay.visible = more.show_tracking
+	body_tracker.model = more.body_model
 	for worker: ImageWorker in [tracker, body_tracker, hand_tracker]:
 		worker.keep_points = more.show_tracking
 
@@ -493,6 +497,7 @@ func _on_hands_tracked(hands: Array) -> void:
 func _on_body_tracked(body: BodyTracker.Body) -> void:
 	_bodies += 1
 	overlay.add("body", body_tracker.result_ms, body)
+	arm_check.check(body)
 	tracker.aim(body)
 	avatar_view.follow_body(body, camera_view.image_rect())
 	if avatar_view.body_pose:
@@ -519,10 +524,15 @@ func _process(delta: float) -> void:
 		return
 	if OS.has_feature("mobile"): # Computers draw this in software, slowly.
 		camera_view.judge(Engine.get_frames_per_second())
-	print("%s: camera %s %.0f fps (gaps %s ms), app %d fps (slowest %.0f ms), tracking %.0f fps (%.0f ms, done after %d), body %.0f fps (%.0f ms, %d), hands %.0f fps (%.0f ms, %d), arms %s, legs %s | %s" % [
+	print("%s: camera %s %.0f fps (gaps %s ms), app %d fps (slowest %.0f ms), tracking %.0f fps (%.0f ms, done after %d), body (%s) %.0f fps (%.0f ms, %d), hands %.0f fps (%.0f ms, %d), arms %s, legs %s | %s" % [
 			camera_view.feed.get_name() if camera_view.feed else "none", camera_view.image_size, camera_view.fps, camera_view.gaps, Engine.get_frames_per_second(), _slowest * 1000.0, _results / _elapsed, tracker.detect_ms, tracker.age_ms,
-			_bodies / _elapsed, body_tracker.detect_ms, body_tracker.age_ms, _hands / _elapsed, hand_tracker.detect_ms, hand_tracker.age_ms, avatar_view.body_pose.describe() if avatar_view.body_pose else "none",
+			BodyTracker.MODELS[body_tracker.model], _bodies / _elapsed, body_tracker.detect_ms, body_tracker.age_ms, _hands / _elapsed, hand_tracker.detect_ms, hand_tracker.age_ms, avatar_view.body_pose.describe() if avatar_view.body_pose else "none",
 			avatar_view.body_pose.legs.describe() if avatar_view.body_pose else "none", _describe()])
+	overlay.speeds = {
+		"face": "%.0f/s %.0f ms" % [_results / _elapsed, tracker.detect_ms],
+		"body": "%s %.0f/s %.0f ms" % [BodyTracker.MODELS[body_tracker.model], _bodies / _elapsed, body_tracker.detect_ms],
+		"hands": "%.0f/s %.0f ms" % [_hands / _elapsed, hand_tracker.detect_ms],
+	}
 	_results = 0
 	_bodies = 0
 	_hands = 0
